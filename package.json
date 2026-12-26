@@ -1,0 +1,68 @@
+{
+  "name": "campusline",
+  "version": "1.0.0",
+  "description": "Campusline admissions and call management (React + Vite + JS + CSS3 + Node.js)",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "tsx --test tests/*.test.ts",
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "dev:server": "tsx server/index.ts",
+    "build": "vite build",
+    "start": "tsx server/index.ts",
+    "worker": "tsx workers/main.ts",
+    "seed": "tsx prisma/seed.ts",
+    "e2e": "playwright test",
+    "lint": "eslint src server prisma workers tests",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "commonjs",
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@prisma/client": "^6.19.3",
+    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-table": "^8.21.3",
+    "clsx": "^2.1.1",
+    "date-fns": "^4.4.0",
+    "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
+    "lucide-react": "^1.96.0",
+    "prisma": "^6.19.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-hook-form": "^7.94.0",
+    "recharts": "^3.11.3",
+    "sonner": "^2.0.8",
+    "tsx": "^4.23.16",
+    "yazl": "^3.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/yazl": "^3.3.1",
+    "@vitejs/plugin-react": "^5.0.0",
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.0"
+  },
+  "private": true,
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "8.0.3",
+      "effect": "3.22.6"
+    },
+    "exceljs": {
+      "uuid": "11.1.1",
+      "unzipper": "0.12.5"
+    }
+  }
+}

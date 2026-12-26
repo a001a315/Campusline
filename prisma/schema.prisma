@@ -1,0 +1,439 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Institution {
+  id                        String                     @id @default(uuid()) @db.Uuid
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
+  name                      String
+  demo                      Boolean                    @default(false)
+  settings                  Json                       @default("{}")
+  departments               Department[]
+  users                     User[]
+  contacts                  Contact[]
+  calls                     Call[]
+  recordings                Recording[]
+  transcripts               Transcript[]
+  callInsights              CallInsight[]
+  leads                     Lead[]
+  leadNotes                 LeadNote[]
+  followUps                 FollowUp[]
+  activityLogs              ActivityLog[]
+  integrationConfigurations IntegrationConfiguration[]
+  webhookEvents             WebhookEvent[]
+  backgroundJobs            BackgroundJob[]
+  auditLogs                 AuditLog[]
+  notifications             Notification[]
+}
+
+model Department {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  name          String
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  users         User[]
+  calls         Call[]
+
+  @@unique([institutionId, name])
+}
+
+model User {
+  id             String          @id @default(uuid()) @db.Uuid
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  institutionId  String          @db.Uuid
+  name           String
+  email          String          @unique
+  hash           String
+  active         Boolean         @default(true)
+  extension      String?
+  notify         Boolean         @default(true)
+  departmentId   String          @db.Uuid
+  institution    Institution     @relation(fields: [institutionId], references: [id])
+  department     Department      @relation(fields: [departmentId], references: [id])
+  userRole       UserRole?
+  sessions       Session[]
+  calls          Call[]
+  leads          Lead[]
+  leadNotes      LeadNote[]
+  followUps      FollowUp[]
+  activityLogs   ActivityLog[]
+  backgroundJobs BackgroundJob[]
+  auditLogs      AuditLog[]
+  notifications  Notification[]
+
+  @@index([institutionId, departmentId])
+}
+
+model Role {
+  id          String       @id @default(uuid()) @db.Uuid
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  name        String       @unique
+  permissions Permission[]
+  userRoles   UserRole[]
+}
+
+model Permission {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  name      String   @unique
+  roles     Role[]
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  userId    String   @unique @db.Uuid
+  roleId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id])
+  role      Role     @relation(fields: [roleId], references: [id])
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  userId    String   @db.Uuid
+  token     String   @unique
+  expires   DateTime
+  user      User     @relation(fields: [userId], references: [id])
+}
+
+model Contact {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  name          String
+  phone         String
+  email         String?
+  guardian      String?
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  calls         Call[]
+  leads         Lead[]
+  followUps     FollowUp[]
+
+  @@unique([institutionId, phone])
+}
+
+model Call {
+  id                  String        @id @default(uuid()) @db.Uuid
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  institutionId       String        @db.Uuid
+  provider            String
+  account             String
+  externalId          String
+  contactId           String        @db.Uuid
+  employeeId          String        @db.Uuid
+  departmentId        String        @db.Uuid
+  leadId              String?       @db.Uuid
+  direction           String
+  status              String
+  disposition         String        @default("Open")
+  notes               String        @default("")
+  caller              String
+  receiver            String
+  startedAt           DateTime
+  endedAt             DateTime
+  duration            Int
+  recordingStatus     String
+  transcriptionStatus String        @default("PENDING")
+  syncStatus          String        @default("SYNCED")
+  metadata            Json?
+  institution         Institution   @relation(fields: [institutionId], references: [id])
+  contact             Contact       @relation(fields: [contactId], references: [id])
+  employee            User          @relation(fields: [employeeId], references: [id])
+  department          Department    @relation(fields: [departmentId], references: [id])
+  lead                Lead?         @relation(fields: [leadId], references: [id])
+  recording           Recording?
+  transcripts         Transcript[]
+  callInsights        CallInsight[]
+  followUps           FollowUp[]
+
+  @@unique([institutionId, provider, account, externalId])
+  @@index([institutionId, startedAt])
+  @@index([institutionId, employeeId, startedAt])
+  @@index([institutionId, contactId])
+  @@index([institutionId, recordingStatus])
+  @@index([institutionId, transcriptionStatus])
+}
+
+model Recording {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  callId        String      @unique @db.Uuid
+  externalId    String?
+  storage       String
+  objectKey     String?
+  mime          String
+  size          Int?
+  duration      Int?
+  status        String
+  retrievedAt   DateTime?
+  expiresAt     DateTime?
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  call          Call        @relation(fields: [callId], references: [id])
+}
+
+model Transcript {
+  id                 String              @id @default(uuid()) @db.Uuid
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  institutionId      String              @db.Uuid
+  callId             String              @db.Uuid
+  provider           String
+  model              String
+  language           String
+  text               String              @default("")
+  status             String
+  version            Int
+  error              String?
+  metadata           Json?
+  processedAt        DateTime?
+  institution        Institution         @relation(fields: [institutionId], references: [id])
+  call               Call                @relation(fields: [callId], references: [id])
+  transcriptSegments TranscriptSegment[]
+  callInsights       CallInsight[]
+
+  @@unique([callId, version])
+  @@index([institutionId, status])
+}
+
+model TranscriptSegment {
+  id           String     @id @default(uuid()) @db.Uuid
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  transcriptId String     @db.Uuid
+  text         String
+  speaker      String?
+  start        Float?
+  end          Float?
+  transcript   Transcript @relation(fields: [transcriptId], references: [id])
+}
+
+model CallInsight {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  callId        String      @db.Uuid
+  transcriptId  String      @db.Uuid
+  summary       String
+  details       Json
+  model         String
+  promptVersion String
+  review        String      @default("Unreviewed")
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  call          Call        @relation(fields: [callId], references: [id])
+  transcript    Transcript  @relation(fields: [transcriptId], references: [id])
+
+  @@index([callId])
+}
+
+model Lead {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  contactId     String      @db.Uuid
+  employeeId    String      @db.Uuid
+  course        String
+  source        String
+  status        String
+  intent        String
+  mergedInto    String?     @db.Uuid
+  calls         Call[]
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  contact       Contact     @relation(fields: [contactId], references: [id])
+  employee      User        @relation(fields: [employeeId], references: [id])
+  leadNotes     LeadNote[]
+  followUps     FollowUp[]
+
+  @@index([institutionId, employeeId])
+  @@index([contactId])
+}
+
+model LeadNote {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  leadId        String      @db.Uuid
+  userId        String      @db.Uuid
+  text          String
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  lead          Lead        @relation(fields: [leadId], references: [id])
+  user          User        @relation(fields: [userId], references: [id])
+}
+
+model FollowUp {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  contactId     String      @db.Uuid
+  leadId        String?     @db.Uuid
+  callId        String?     @db.Uuid
+  employeeId    String      @db.Uuid
+  title         String
+  description   String      @default("")
+  priority      String
+  due           DateTime
+  status        String
+  completedAt   DateTime?
+  notes         String      @default("")
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  contact       Contact     @relation(fields: [contactId], references: [id])
+  lead          Lead?       @relation(fields: [leadId], references: [id])
+  call          Call?       @relation(fields: [callId], references: [id])
+  employee      User        @relation(fields: [employeeId], references: [id])
+
+  @@index([institutionId, employeeId, due])
+}
+
+model ActivityLog {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  userId        String      @db.Uuid
+  resource      String
+  action        String
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  user          User        @relation(fields: [userId], references: [id])
+
+  @@index([institutionId, resource])
+}
+
+model IntegrationConfiguration {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  provider      String
+  lastSuccess   DateTime?
+  lastFailure   DateTime?
+  cursor        String?
+  institution   Institution @relation(fields: [institutionId], references: [id])
+
+  @@unique([institutionId, provider])
+}
+
+model WebhookEvent {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  externalId    String
+  provider      String
+  status        String
+  institution   Institution @relation(fields: [institutionId], references: [id])
+
+  @@unique([institutionId, provider, externalId])
+}
+
+model BackgroundJob {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  userId        String      @db.Uuid
+  kind          String
+  resource      String
+  dedupe        String?     @unique
+  payload       Json
+  status        String      @default("QUEUED")
+  attempts      Int         @default(0)
+  progress      Int         @default(0)
+  runAt         DateTime    @default(now())
+  lockedAt      DateTime?
+  finishedAt    DateTime?
+  error         String?
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  user          User        @relation(fields: [userId], references: [id])
+  syncJob       SyncJob?
+  exportJob     ExportJob?
+
+  @@index([status, runAt])
+  @@index([institutionId, kind, createdAt])
+}
+
+model SyncJob {
+  id        String        @id @default(uuid()) @db.Uuid
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  jobId     String        @unique @db.Uuid
+  count     Int           @default(0)
+  since     DateTime
+  job       BackgroundJob @relation(fields: [jobId], references: [id])
+}
+
+model ExportJob {
+  id        String        @id @default(uuid()) @db.Uuid
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  jobId     String        @unique @db.Uuid
+  format    String
+  expires   DateTime
+  job       BackgroundJob @relation(fields: [jobId], references: [id])
+}
+
+model AuditLog {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  userId        String      @db.Uuid
+  action        String
+  resource      String
+  result        String      @default("Success")
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  user          User        @relation(fields: [userId], references: [id])
+
+  @@index([institutionId, createdAt])
+}
+
+model Notification {
+  id            String      @id @default(uuid()) @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  institutionId String      @db.Uuid
+  userId        String      @db.Uuid
+  title         String
+  href          String
+  key           String?     @unique
+  read          Boolean     @default(false)
+  institution   Institution @relation(fields: [institutionId], references: [id])
+  user          User        @relation(fields: [userId], references: [id])
+
+  @@index([userId, read])
+}
+
+model Heartbeat {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  name      String   @unique
+}
+
+model Throttle {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  key       String   @unique
+  count     Int      @default(1)
+}

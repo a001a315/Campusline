@@ -1,0 +1,50 @@
+x-base: &portal
+  build: .
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql://campus:${POSTGRES_PASSWORD:?use a random hex password}@db:5432/campus
+  volumes:
+    - artifacts:/portal/.private
+  restart: unless-stopped
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_USER: campus
+      POSTGRES_DB: campus
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U campus"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  migrate:
+    <<: *portal
+    command: ["npx","prisma","migrate","deploy"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+  app:
+    <<: *portal
+    ports:
+      - "127.0.0.1:3210:3210"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://localhost:3210/api/health/database').then(r=>process.exit(+!r.ok))"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+  worker:
+    <<: *portal
+    command: ["npm","run","worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+volumes:
+  artifacts:
+  data:

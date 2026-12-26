@@ -1,0 +1,4 @@
+# External contracts
+Use separate demo and live databases. No shared portal SSO, branding, branch hierarchy or account credentials were supplied. Demo uses synthetic people, test audio and example conversations. Live telephony and analysis must fail closed until configured. Never derive admissions decisions from insights.
+[MyOperator](https://support.myoperator.com/portal/en/kb/articles/which-myoperator-plans-include-api-crm-integrations) lists SUV API access. [Public API](https://signup.myoperator.com/api/) describes log search but account-specific response mapping, retention, recording domains and webhook verification remain unresolved.
+[Sarvam REST](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) supports saaras:v4 and 30 seconds per upload. Use short PCM WAV chunks, preserve the transcript and avoid speaker inference. Confirm quota, consent, provider processing terms and account model availability before use.
