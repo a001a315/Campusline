@@ -5,7 +5,6 @@ import {
   AudioLines,
   ChartNoAxesCombined,
   ChevronDown,
-  ChevronRight,
   CircleHelp,
   CalendarClock,
   History,
@@ -22,7 +21,7 @@ import {
   Menu,
 } from "lucide-react";
 import { Toaster } from "sonner";
-import { Link, useTransitioning } from "../router.jsx";
+import { Link } from "../router.jsx";
 import {
   Context,
   Load,
@@ -88,7 +87,7 @@ function Login({ demo }) {
       <div>
         <Brand />
         <h1>Sign in</h1>
-        <p>Access your admissions workspace</p>
+        <p>See your calls and follow-ups.</p>
         <form
           className="form"
           onSubmit={handleSubmit(async (data) => {
@@ -124,12 +123,12 @@ function Login({ demo }) {
             </p>
           )}
           <button disabled={isSubmitting} className="primary">
-            Sign in <ChevronRight />
+            Sign in
           </button>
         </form>
         {demo && (
           <div className="hint">
-            <strong>Demo Mode</strong>
+            <strong>Demo account</strong>
             <p>
               Use the prefilled administrator account or sign in as
               counsellor@demo.test with the same password. All records are
@@ -274,7 +273,6 @@ function InlineSearch({ inputRef }) {
 }
 
 function Workspace({ route }) {
-  const transitioning = useTransitioning();
   const { data: me, error, refetch } = useData("me");
   const [pop, open] = useState(null),
     [expanded, setExpanded] = useState(false),
@@ -473,8 +471,8 @@ function Workspace({ route }) {
               )}
             </div>
           </header>
-          <main className={transitioning ? "page-stage is-leaving" : "page-stage"}>
-            <div key={route} className="page-enter">
+          <main>
+            <div key={route} className="page">
               {active && !can(active[3]) ? (
                 <p>Access denied</p>
               ) : root === "dashboard" || root === "analytics" ? (

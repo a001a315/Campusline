@@ -1,8 +1,7 @@
-import { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import { createContext, useContext, useEffect, useState, useCallback } from "react";
 
 const RouterContext = createContext({
   pathname: "/dashboard",
-  transitioning: false,
   navigate: () => {},
 });
 
@@ -10,19 +9,14 @@ export function RouterProvider({ children }) {
   const [pathname, setPathname] = useState(() =>
     typeof window !== "undefined" ? window.location.pathname : "/dashboard",
   );
-  const [transitioning, setTransitioning] = useState(false);
-  const timerRef = useRef(null);
 
   useEffect(() => {
     const onPop = () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      setTransitioning(false);
       setPathname(window.location.pathname);
     };
     window.addEventListener("popstate", onPop);
     return () => {
       window.removeEventListener("popstate", onPop);
-      if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, []);
 
@@ -33,7 +27,6 @@ export function RouterProvider({ children }) {
       targetUrl.search === window.location.search;
     if (samePath) return;
 
-    if (timerRef.current) clearTimeout(timerRef.current);
 
     if (targetUrl.pathname === window.location.pathname) {
       if (replace) window.history.replaceState(null, "", to);
@@ -42,19 +35,14 @@ export function RouterProvider({ children }) {
       return;
     }
 
-    // Smooth fade-out before swapping the route content
-    setTransitioning(true);
-    timerRef.current = setTimeout(() => {
-      if (replace) window.history.replaceState(null, "", to);
-      else window.history.pushState(null, "", to);
-      setPathname(targetUrl.pathname);
-      window.scrollTo({ top: 0, behavior: "instant" });
-      requestAnimationFrame(() => setTransitioning(false));
-    }, 120);
+    if (replace) window.history.replaceState(null, "", to);
+    else window.history.pushState(null, "", to);
+    setPathname(targetUrl.pathname);
+    window.scrollTo({ top: 0, behavior: "instant" });
   }, []);
 
   return (
-    <RouterContext.Provider value={{ pathname, transitioning, navigate }}>
+    <RouterContext.Provider value={{ pathname, navigate }}>
       {children}
     </RouterContext.Provider>
   );
@@ -62,10 +50,6 @@ export function RouterProvider({ children }) {
 
 export function usePathname() {
   return useContext(RouterContext).pathname;
-}
-
-export function useTransitioning() {
-  return useContext(RouterContext).transitioning;
 }
 
 export function useNavigate() {
