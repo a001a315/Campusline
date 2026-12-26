@@ -1,10 +1,6 @@
 import { useState } from "react";
 import {
-  ArrowRight,
-  ArrowUp,
-  ArrowDown,
   Calendar,
-  MoreVertical,
   Printer,
   Download,
   CalendarPlus,
@@ -25,12 +21,12 @@ import {
   Badge,
   date,
 } from "./shared.jsx";
-import { Trend, RadialTrends, Ring } from "./charts.jsx";
+import { Trend, RadialTrends } from "./charts.jsx";
 
 function More({ href }) {
   return (
     <Link href={href} className="link">
-      View all <ArrowRight />
+      View all
     </Link>
   );
 }
@@ -122,68 +118,30 @@ export default function Dashboard({ report }) {
     dirFilter === "All" ? true : c.direction === dirFilter,
   );
 
-  const maxDuration = Math.max(
-    60,
-    ...d.recentCalls.map((c) => c.duration || 0),
-  );
-
   return (
     <>
       {report && head}
 
-      <section className="hero-band">
-        <div className="hero-kpi">
-          <strong>{s.total.toLocaleString()}</strong>
-          <span>calls in selected period</span>
-        </div>
-        <div className="hero-progress-wrap">
-          <div className="hero-progress-head">
-            <span className="goal-text">
-              <b>{answerRate}%</b> calls answered
-            </span>
-            {!report && <Range f={f} />}
-          </div>
-          <div className="hero-progress-track">
-            <div
-              className="hero-progress-fill"
-              style={{ width: `${Math.max(12, Math.min(92, answerRate))}%` }}
-            >
-              <span>{s.answered.toLocaleString()}</span>
-            </div>
-            <div className="hero-progress-marker" />
-            <span className="hero-progress-end">
-              {s.total.toLocaleString()} total
-            </span>
-          </div>
-        </div>
-      </section>
-
-      <section className="inline-metrics">
-        {inlineMetrics.map((m) => {
-          const hasDelta = m.change !== null && d.prior.total > 0;
-          const up = Number(m.change) >= 0;
-          const good = m.goodWhenUp ? up : !up;
-          return (
-            <Link key={m.key} href={m.href} className="inline-metric">
-              <span className="inline-metric-label">{m.label}</span>
-              <div className="inline-metric-row">
-                <span className={`trend-pill ${good ? "up" : "down"}`}>
-                  {up ? <ArrowUp /> : <ArrowDown />}
-                </span>
-                <span className="inline-metric-value">{m.value}</span>
-                <span
-                  className={`inline-metric-delta ${
-                    hasDelta ? (good ? "up" : "down") : "neutral"
-                  }`}
-                >
-                  {hasDelta
-                    ? `${Math.abs(Number(m.change))}% vs previous`
-                    : "Selected period"}
-                </span>
+      <section className="summary" aria-label="Call summary">
+        {!report && <div className="summary-range"><Range f={f} /></div>}
+        <dl>
+          {[{ label: "Total calls", value: s.total.toLocaleString(), href: history }, ...inlineMetrics].map((m) => {
+            const shown = m.change != null && d.prior.total > 0;
+            const good = m.goodWhenUp ? m.change >= 0 : m.change <= 0;
+            return (
+              <div key={m.label}>
+                <dt><Link href={m.href}>{m.label}</Link></dt>
+                <dd>{m.value}</dd>
+                {m.key === "answered" && <small>{answerRate}% of all calls</small>}
+                {shown && (
+                  <small className={good ? "green" : "red"}>
+                    {m.change >= 0 ? "Up" : "Down"} {Math.abs(m.change)}% on previous period
+                  </small>
+                )}
               </div>
-            </Link>
-          );
-        })}
+            );
+          })}
+        </dl>
       </section>
 
       {!report && (
@@ -219,9 +177,6 @@ export default function Dashboard({ report }) {
 
             <div className="clean-list">
               {visibleCalls.map((c) => {
-                const durPct = c.duration
-                  ? Math.round((c.duration / maxDuration) * 100)
-                  : 0;
                 return (
                   <div
                     key={c.id}
@@ -231,7 +186,7 @@ export default function Dashboard({ report }) {
                     <div className="clean-person">
                       <Avatar name={c.contact.name} />
                       <div style={{ minWidth: 0 }}>
-                        <strong>{c.contact.name}</strong>
+                        <button type="button" className="name" onClick={(e) => { e.stopPropagation(); open({ kind: "call", id: c.id }); }}>{c.contact.name}</button>
                         <small>{c.contact.phone}</small>
                       </div>
                     </div>
@@ -243,7 +198,6 @@ export default function Dashboard({ report }) {
                       {date(c.startedAt)}
                     </div>
                     <div className="ring-cell">
-                      <Ring pct={durPct} />
                       <span>{c.duration ? duration(c.duration) : "–"}</span>
                     </div>
                     <button
@@ -260,7 +214,7 @@ export default function Dashboard({ report }) {
                         }
                       }}
                     >
-                      <MoreVertical />
+                      {!c.leadId && can("leads.write") ? "Log details" : "View"}
                     </button>
                   </div>
                 );
@@ -274,7 +228,6 @@ export default function Dashboard({ report }) {
           <RadialTrends
             s={s}
             completion={d.completion}
-            onFilter={() => set(mode === "Direction" ? "Outcome" : "Direction")}
           />
         </section>
       )}
