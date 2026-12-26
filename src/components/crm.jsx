@@ -168,6 +168,14 @@ export function Editor({ pop: p }) {
             value={t?.priority}
           />
         </div>
+        {t && (
+          <Field
+            label="Status"
+            k="status"
+            list={["Pending", "Completed", "Cancelled"]}
+            value={t.status}
+          />
+        )}
         <Field
           label="Description"
           k="description"
@@ -180,7 +188,7 @@ export function Editor({ pop: p }) {
   const locked = !!l && !can("leads.assign");
   return (
     <Form
-      label={l ? "Update lead" : "Create lead"}
+      label="Save call details"
       submit={async (v) => {
         if (
           await save(
@@ -246,17 +254,18 @@ export function Editor({ pop: p }) {
       <div className="two">
         <Field
           k="source"
-          label="Source"
+          label="Call channel"
           required
-          value={l?.source || (c ? "Call" : "Walk-in")}
+          list={["Phone call", "Web call"]}
+          value={l?.source === "Web call" ? "Web call" : "Phone call"}
         />
         {owner(l?.employeeId || c?.employeeId)}
       </div>
       <div className="two">
-        <Field k="status" label="Lead status" list={stages} value={l?.status} />
+        <Field k="status" label="Call status" list={stages} value={l?.status} />
         <Field
           k="intent"
-          label="Admission intent"
+          label="Caller intent"
           list={intents}
           value={l?.intent}
         />
@@ -443,22 +452,33 @@ function TaskView({ id }) {
   return (
     <>
       <PageTitle title={t.title}>
+        <Select
+          title=""
+          value={t.status}
+          list={["Pending", "Completed", "Cancelled"]}
+          set={(status) =>
+            save(
+              "follow-ups/" + id + "/status",
+              { status },
+              "PATCH",
+              "Status updated to " + status,
+            )
+          }
+        />
+        <button
+          className="btn"
+          onClick={() => open({ kind: "task", task: t })}
+        >
+          Edit
+        </button>
         {t.status === "Pending" && (
-          <>
-            <button
-              className="btn"
-              onClick={() => open({ kind: "task", task: t })}
-            >
-              Edit
-            </button>
-            <button
-              className="primary"
-              onClick={() => save("follow-ups/" + id + "/complete")}
-            >
-              <Check />
-              Mark completed
-            </button>
-          </>
+          <button
+            className="primary"
+            onClick={() => save("follow-ups/" + id + "/complete")}
+          >
+            <Check />
+            Mark completed
+          </button>
         )}
       </PageTitle>
       <Panel title={t.contact.name} action={<Badge s={t.status} />}>
@@ -779,24 +799,27 @@ function Directory({ leads }) {
                           />
                         </td>
                         <td>
-                          {x.status === "Pending" && (
-                            <div className="actions">
-                              <button
-                                title="Edit"
-                                onClick={() => open({ kind: "task", task: x })}
-                              >
-                                <Pencil />
-                              </button>
-                              <button
-                                title="Mark completed"
-                                onClick={() =>
-                                  save("follow-ups/" + x.id + "/complete")
-                                }
-                              >
-                                <Check />
-                              </button>
-                            </div>
-                          )}
+                          <div className="actions">
+                            <Select
+                              title=""
+                              value={x.status}
+                              list={["Pending", "Completed", "Cancelled"]}
+                              set={(status) =>
+                                save(
+                                  "follow-ups/" + x.id + "/status",
+                                  { status },
+                                  "PATCH",
+                                  "Status updated to " + status,
+                                )
+                              }
+                            />
+                            <button
+                              title="Edit"
+                              onClick={() => open({ kind: "task", task: x })}
+                            >
+                              <Pencil />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}

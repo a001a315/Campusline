@@ -192,25 +192,28 @@ export default function Dashboard({ report }) {
             <div className="ref-section-head">
               <div className="ref-section-title">
                 <h2>Recent calls</h2>
-                <span>{s.total.toLocaleString()} total, review activity</span>
+                <span>{s.total.toLocaleString()} total</span>
               </div>
-              <div
-                className="pill-toggle"
-                role="tablist"
-                aria-label="Filter direction"
-              >
-                {["All", "Incoming", "Outgoing"].map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={dirFilter === tab}
-                    className={dirFilter === tab ? "active" : ""}
-                    onClick={() => setDirFilter(tab)}
-                  >
-                    {tab}
-                  </button>
-                ))}
+              <div className="actions">
+                <div
+                  className="pill-toggle"
+                  role="tablist"
+                  aria-label="Filter direction"
+                >
+                  {["All", "Incoming", "Outgoing"].map((tab) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      role="tab"
+                      aria-selected={dirFilter === tab}
+                      className={dirFilter === tab ? "active" : ""}
+                      onClick={() => setDirFilter(tab)}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+                <More href={"/calls/recent?" + f.str} />
               </div>
             </div>
 
@@ -237,7 +240,7 @@ export default function Dashboard({ report }) {
                     </div>
                     <div className="clean-date">
                       <Calendar />
-                      {date(c.startedAt, day(new Date(c.startedAt)) === day())}
+                      {date(c.startedAt)}
                     </div>
                     <div className="ring-cell">
                       <Ring pct={durPct} />
@@ -246,10 +249,15 @@ export default function Dashboard({ report }) {
                     <button
                       type="button"
                       className="row-kebab"
-                      aria-label="Open call details"
+                      title={c.leadId ? "View call details" : "Log call details"}
+                      aria-label={c.leadId ? "View call details" : "Log call details"}
                       onClick={(e) => {
                         e.stopPropagation();
-                        open({ kind: "call", id: c.id });
+                        if (!c.leadId && can("leads.write")) {
+                          open({ kind: "lead", call: c });
+                        } else {
+                          open({ kind: "call", id: c.id });
+                        }
                       }}
                     >
                       <MoreVertical />
@@ -271,21 +279,8 @@ export default function Dashboard({ report }) {
         </section>
       )}
 
-      <div className="dashGrid">
-        <Panel
-          title="Call activity"
-          action={
-            <Select
-              title=""
-              list={["Direction", "Outcome"]}
-              value={mode}
-              set={set}
-            />
-          }
-        >
-          <Trend mode={mode} rows={d.series} />
-        </Panel>
-        {!report ? (
+      {!report ? (
+        <div className="two">
           <Panel
             title="Upcoming callbacks"
             action={<More href="/follow-ups?view=Upcoming" />}
@@ -315,116 +310,126 @@ export default function Dashboard({ report }) {
               {!d.callbacks.length && <p>No upcoming callbacks</p>}
             </div>
           </Panel>
-        ) : (
-          <RadialTrends s={s} completion={d.completion} />
-        )}
 
-        <Panel title="Employee activity">
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Employee</th>
-                  <th>Calls</th>
-                  <th>Answered</th>
-                  <th>Missed</th>
-                  <th>Answer rate</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.employees.map((u) => (
-                  <tr key={u.id}>
-                    <td>
-                      <Link
-                        className="row"
-                        href={history + "&employee=" + u.id}
-                      >
-                        <Avatar name={employee(u.id)} />
-                        {employee(u.id)}
-                      </Link>
-                    </td>
-                    <td>{u.total}</td>
-                    <td>{u.answered}</td>
-                    <td>{u.missed}</td>
-                    <td>{rate(u.answered, u.total)}%</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
-
-        <Panel title="Admission pipeline" action={<More href="/leads" />}>
-          <div className="pad">
-            {d.stages.map((t) => (
-              <Link
-                key={t.status}
-                className="line"
-                href={"/leads?status=" + t.status}
-              >
-                {pretty(t.status)}
-                <b>{t._count}</b>
-              </Link>
-            ))}
-            {!d.enquiries && <p>No new enquiries in this period.</p>}
-          </div>
-        </Panel>
-
-        {can("transcripts.read") && (
-          <Panel title="Recent summaries">
+          <Panel title="Missed calls to follow up">
             <div className="pad">
-              {d.summaries.map((x) => (
-                <Link key={x.id} className="line" href={"/calls/" + x.callId}>
-                  <div>
-                    {x.call.contact.name}
-                    <small>{x.summary}</small>
-                  </div>
-                  <ChevronRight />
-                </Link>
+              {d.missed.map((c) => (
+                <button
+                  className="line"
+                  key={c.id}
+                  onClick={() => open({ kind: "task", call: c })}
+                >
+                  {c.contact.name}
+                  <CalendarPlus />
+                </button>
               ))}
-              {!d.summaries.length && <p>No summaries yet</p>}
+              {!d.missed.length && <p>No missed calls awaiting action</p>}
             </div>
           </Panel>
-        )}
+        </div>
+      ) : (
+        <div className="dashGrid">
+          <Panel
+            title="Call activity"
+            action={
+              <Select
+                title=""
+                list={["Direction", "Outcome"]}
+                value={mode}
+                set={set}
+              />
+            }
+          >
+            <Trend mode={mode} rows={d.series} />
+          </Panel>
+          <RadialTrends s={s} completion={d.completion} />
 
-        <Panel title="Missed calls to follow up">
-          <div className="pad">
-            {d.missed.map((c) => (
-              <button
-                className="line"
-                key={c.id}
-                onClick={() => open({ kind: "task", call: c })}
-              >
-                {c.contact.name}
-                <CalendarPlus />
-              </button>
-            ))}
-            {!d.missed.length && <p>No missed calls awaiting action</p>}
-          </div>
-        </Panel>
+          <Panel title="Employee activity">
+            <div className="pad">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Calls</th>
+                    <th>Answered</th>
+                    <th>Missed</th>
+                    <th>Answer rate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.employees.map((u) => (
+                    <tr key={u.id}>
+                      <td>
+                        <Link
+                          className="row"
+                          href={history + "&employee=" + u.id}
+                        >
+                          <Avatar name={employee(u.id)} />
+                          {employee(u.id)}
+                        </Link>
+                      </td>
+                      <td>{u.total}</td>
+                      <td>{u.answered}</td>
+                      <td>{u.missed}</td>
+                      <td>{rate(u.answered, u.total)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
 
-        {report && (
-          <>
-            <Panel title="Recording and transcript usage">
+          <Panel title="Recording and transcript usage">
+            <div className="pad">
+              {Object.entries({
+                "Recordings available": s.recordings,
+                "Unavailable or pending": s.total - s.recordings,
+                "Individual downloads": d.downloads,
+                "Transcript requests": d.status.reduce(
+                  (n, x) => n + x._count,
+                  0,
+                ),
+                "Mean processing time (s)": Math.round(
+                  d.processing.average || 0,
+                ),
+                "Processed minutes": Math.round(
+                  (d.processing.seconds || 0) / 60,
+                ),
+                ...Object.fromEntries(
+                  d.status.map((t) => [pretty(t.status), t._count]),
+                ),
+              }).map(([k, v]) => (
+                <div className="line" key={k}>
+                  {k}
+                  <b>{v}</b>
+                </div>
+              ))}
+            </div>
+          </Panel>
+          {[
+            [
+              "Calls by department",
+              d.departments.map((x) => [
+                me.departments.find((y) => x.departmentId === y.id)?.name,
+                x._count,
+              ]),
+            ],
+            [
+              "Enquiries by course",
+              d.courses.map((x) => [x.course, x._count]),
+            ],
+            [
+              "Enquiries by counsellor",
+              d.counsellors.map((x) => [employee(x.employeeId), x._count]),
+            ],
+            [
+              "Calls by hour (IST)",
+              d.hours.map((x) => [x.hour + ":00", x.total]),
+            ],
+          ].map(([title, items]) => (
+            <Panel key={String(title)} title={String(title)}>
               <div className="pad">
-                {Object.entries({
-                  "Recordings available": s.recordings,
-                  "Unavailable or pending": s.total - s.recordings,
-                  "Individual downloads": d.downloads,
-                  "Transcript requests": d.status.reduce(
-                    (n, x) => n + x._count,
-                    0,
-                  ),
-                  "Mean processing time (s)": Math.round(
-                    d.processing.average || 0,
-                  ),
-                  "Processed minutes": Math.round(
-                    (d.processing.seconds || 0) / 60,
-                  ),
-                  ...Object.fromEntries(
-                    d.status.map((t) => [pretty(t.status), t._count]),
-                  ),
-                }).map(([k, v]) => (
+                {items.map(([k, v]) => (
                   <div className="line" key={k}>
                     {k}
                     <b>{v}</b>
@@ -432,41 +437,9 @@ export default function Dashboard({ report }) {
                 ))}
               </div>
             </Panel>
-            {[
-              [
-                "Calls by department",
-                d.departments.map((x) => [
-                  me.departments.find((y) => x.departmentId === y.id)?.name,
-                  x._count,
-                ]),
-              ],
-              [
-                "Enquiries by course",
-                d.courses.map((x) => [x.course, x._count]),
-              ],
-              [
-                "Enquiries by counsellor",
-                d.counsellors.map((x) => [employee(x.employeeId), x._count]),
-              ],
-              [
-                "Calls by hour (IST)",
-                d.hours.map((x) => [x.hour + ":00", x.total]),
-              ],
-            ].map(([title, items]) => (
-              <Panel key={String(title)} title={String(title)}>
-                <div className="pad">
-                  {items.map(([k, v]) => (
-                    <div className="line" key={k}>
-                      {k}
-                      <b>{v}</b>
-                    </div>
-                  ))}
-                </div>
-              </Panel>
-            ))}
-          </>
-        )}
-      </div>
+          ))}
+        </div>
+      )}
     </>
   );
 }

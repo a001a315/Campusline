@@ -1050,7 +1050,7 @@ export function Detail({ id, drawer, initial }) {
         {[
           "Overview",
           "Recording",
-          ...(read ? ["Transcript", "AI Insights"] : []),
+          ...(read ? ["Transcript"] : []),
           "Notes",
           "Activity Timeline",
         ].map((t) => (
@@ -1159,20 +1159,6 @@ export function Detail({ id, drawer, initial }) {
                 </Form>
               </Panel>
             </>
-          )}
-          {read && show("AI Insights") && <Intelligence c={c} />}
-          {tab === "Overview" && (
-            <Panel title="Other calls">
-              <div className="pad">
-                {c.previous.map((x) => (
-                  <Link key={x.id} className="line" href={"/calls/" + x.id}>
-                    {date(x.startedAt)}
-                    <Badge s={x.status} />
-                  </Link>
-                ))}
-                {!c.previous.length && <p>No other calls</p>}
-              </div>
-            </Panel>
           )}
         </div>
       </div>

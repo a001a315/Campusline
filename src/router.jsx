@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 
 const RouterContext = createContext({
   pathname: "/dashboard",
+  transitioning: false,
   navigate: () => {},
 });
 
@@ -9,26 +10,51 @@ export function RouterProvider({ children }) {
   const [pathname, setPathname] = useState(() =>
     typeof window !== "undefined" ? window.location.pathname : "/dashboard",
   );
+  const [transitioning, setTransitioning] = useState(false);
+  const timerRef = useRef(null);
 
   useEffect(() => {
-    const onPop = () => setPathname(window.location.pathname);
+    const onPop = () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      setTransitioning(false);
+      setPathname(window.location.pathname);
+    };
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
   }, []);
 
   const navigate = useCallback((to, { replace = false } = {}) => {
-    if (replace) {
-      window.history.replaceState(null, "", to);
-    } else {
-      window.history.pushState(null, "", to);
+    const targetUrl = new URL(to, window.location.origin);
+    const samePath =
+      targetUrl.pathname === window.location.pathname &&
+      targetUrl.search === window.location.search;
+    if (samePath) return;
+
+    if (timerRef.current) clearTimeout(timerRef.current);
+
+    if (targetUrl.pathname === window.location.pathname) {
+      if (replace) window.history.replaceState(null, "", to);
+      else window.history.pushState(null, "", to);
+      setPathname(targetUrl.pathname);
+      return;
     }
-    const url = new URL(to, window.location.origin);
-    setPathname(url.pathname);
-    window.scrollTo(0, 0);
+
+    // Smooth fade-out before swapping the route content
+    setTransitioning(true);
+    timerRef.current = setTimeout(() => {
+      if (replace) window.history.replaceState(null, "", to);
+      else window.history.pushState(null, "", to);
+      setPathname(targetUrl.pathname);
+      window.scrollTo({ top: 0, behavior: "instant" });
+      requestAnimationFrame(() => setTransitioning(false));
+    }, 120);
   }, []);
 
   return (
-    <RouterContext.Provider value={{ pathname, navigate }}>
+    <RouterContext.Provider value={{ pathname, transitioning, navigate }}>
       {children}
     </RouterContext.Provider>
   );
@@ -36,6 +62,10 @@ export function RouterProvider({ children }) {
 
 export function usePathname() {
   return useContext(RouterContext).pathname;
+}
+
+export function useTransitioning() {
+  return useContext(RouterContext).transitioning;
 }
 
 export function useNavigate() {

@@ -432,6 +432,20 @@ export async function write(
       await log(id, method === "DELETE" ? "Cancelled" : "Completed");
       return;
     }
+    if (prev && op === "status") {
+      const { status } = z
+        .object({ status: z.enum(["Pending", "Completed", "Cancelled"]) })
+        .parse(b);
+      await db.followUp.update({
+        where: { ...scope, id },
+        data: {
+          status,
+          completedAt: status === "Completed" ? new Date() : null,
+        },
+      });
+      await log(id, "Status changed to " + status);
+      return;
+    }
     const d = z
       .object({
         callId: optionalId,
@@ -442,6 +456,7 @@ export async function write(
         description: text,
         notes: text,
         priority: z.enum(["Normal", "High", "Low"]),
+        status: z.enum(["Pending", "Completed", "Cancelled"]).optional(),
         due: z.coerce.date(),
       })
       .parse(b);
@@ -453,6 +468,10 @@ export async function write(
       due: d.due,
       notes: d.notes,
       employeeId,
+      ...(d.status && {
+        status: d.status,
+        completedAt: d.status === "Completed" ? prev?.completedAt || new Date() : null,
+      }),
     };
     if (prev) {
       await db.followUp.update({ where: { ...scope, id }, data: fields });

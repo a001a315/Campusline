@@ -504,7 +504,7 @@ export async function notifications(a: Actor) {
   };
 }
 export async function search(a: Actor, s: string) {
-  check(s && s.trim().length >= 2, "Enter two characters", 422);
+  check(s && s.trim().length >= 1, "Enter a search term", 422);
   const q = { q: s };
   const [c, l, f, u] = await Promise.all([
     calls(a, q),

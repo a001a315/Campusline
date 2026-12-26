@@ -151,7 +151,7 @@ function Integrations() {
   return (
     <>
       <PageTitle title="Integrations" />
-      <div className="three">
+      <div className="two">
         <Panel
           title={
             <>
@@ -225,27 +225,6 @@ function Integrations() {
               </div>
             ))}
             {test("sarvam")}
-          </div>
-        </Panel>
-        <Panel
-          title={
-            <>
-              <Sparkles />
-              AI insights
-            </>
-          }
-          action={<Badge s={me.demo ? "Demo" : "Disabled"} />}
-        >
-          <div className="pad stack">
-            <p>
-              {me.demo ? "Fixture v1 · Prompt 1" : "No provider configured"}
-            </p>
-            <div>
-              {me.settings.autoInsight
-                ? "Automatic after transcription"
-                : "Manual only"}
-            </div>
-            {me.demo && test("insights")}
           </div>
         </Panel>
       </div>
@@ -364,7 +343,7 @@ export function Admin({ page }) {
   return (
     <>
       <PageTitle title="Help & support" />
-      <Panel title="Using Campusline">
+      <Panel title="Using Start Smart">
         <div className="pad stack">
           <h3>Find a conversation</h3>
           <p>

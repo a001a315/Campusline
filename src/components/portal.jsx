@@ -1,10 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import {
   AudioLines,
-  Bell,
-  BookUser,
   ChartNoAxesCombined,
   ChevronDown,
   ChevronRight,
@@ -24,7 +22,7 @@ import {
   Menu,
 } from "lucide-react";
 import { Toaster } from "sonner";
-import { Link } from "../router.jsx";
+import { Link, useTransitioning } from "../router.jsx";
 import {
   Context,
   Load,
@@ -47,7 +45,6 @@ const nav = [
   ["dashboard", "Overview", LayoutDashboard, ""],
   ["calls/recent", "Recent Calls", PhoneCall, ""],
   ["calls/history", "Call History", History, ""],
-  ["leads", "Enquiries & Leads", BookUser, ""],
   ["follow-ups", "Follow-ups", CalendarClock, ""],
   ["analytics", "Analytics", ChartNoAxesCombined, "analytics.read"],
   ["team", "Team Members", Users, "users.manage"],
@@ -60,7 +57,7 @@ function Brand() {
       <i>
         <AudioLines />
       </i>
-      <span>Campusline</span>
+      <span>Start Smart</span>
     </div>
   );
 }
@@ -69,13 +66,22 @@ function Login({ demo }) {
   const {
     register,
     handleSubmit,
-    formState: { isSubmitting },
+    reset,
+    formState: { isSubmitting, isDirty },
   } = useForm({
     defaultValues: {
       email: demo ? "admin@demo.test" : "",
       password: demo ? "Campus-demo-2026" : "",
     },
   });
+  useEffect(() => {
+    if (demo && !isDirty) {
+      reset({
+        email: "admin@demo.test",
+        password: "Campus-demo-2026",
+      });
+    }
+  }, [demo, isDirty, reset]);
   const [err, set] = useState("");
   return (
     <main className="login">
@@ -136,113 +142,165 @@ function Login({ demo }) {
   );
 }
 
-function Finder() {
-  const { me, open } = useApp(),
-    [s, set] = useState(""),
-    term = useDelay(s),
-    key = "recent-" + me.id;
-  const { data, error } = useData(
-    term.length >= 2 ? "search?q=" + encodeURIComponent(term) : "",
+function InlineSearch({ inputRef }) {
+  const { me } = useApp();
+  const [s, set] = useState("");
+  const [focused, setFocused] = useState(false);
+  const wrapRef = useRef(null);
+  const trimmed = s.trim();
+  const term = useDelay(trimmed);
+  const key = "recent-" + me.id;
+  const { data, error, isFetching } = useData(
+    term.length >= 1 ? "search?q=" + encodeURIComponent(term) : "",
   );
-  const recent = JSON.parse(sessionStorage.getItem(key) || "[]");
+  const recent = (() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(key) || "[]");
+    } catch {
+      return [];
+    }
+  })();
+
+  useEffect(() => {
+    const onDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setFocused(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, []);
+
+  const groups = data
+    ? Object.entries(data).filter(
+        ([group, list]) => group !== "Leads" && Array.isArray(list) && list.length > 0,
+      )
+    : [];
+
+  const saveRecent = (val) => {
+    if (!val) return;
+    sessionStorage.setItem(
+      key,
+      JSON.stringify([val, ...recent.filter((v) => v !== val)].slice(0, 4)),
+    );
+  };
+
+  const showDrop = focused && (trimmed.length >= 1 || recent.length > 0);
+
   return (
-    <div
-      className="pad stack"
-      onKeyDown={(e) => {
-        if (["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) {
-          const links = Array.from(
-              e.currentTarget.querySelectorAll("input,a,button"),
-            ),
-            i = links.indexOf(document.activeElement);
-          if (e.key === "Enter") {
-            if (!i) links[1]?.click();
-            return;
-          }
-          e.preventDefault();
-          links[
-            (i + (e.key === "ArrowDown" ? 1 : -1) + links.length) % links.length
-          ].focus();
-        }
-      }}
-    >
-      <input
-        autoFocus
-        aria-label="Search workspace"
-        placeholder="Search callers, leads, transcripts and team…"
-        value={s}
-        onChange={(e) => set(e.target.value)}
-      />
-      {term.length < 2 ? (
-        <>
-          <p>
-            {recent.length
-              ? "Recent searches"
-              : "Enter at least two characters"}
-          </p>
-          {recent.map((v) => (
-            <button key={v} onClick={() => set(v)}>
-              {v}
-            </button>
-          ))}
-        </>
-      ) : !data ? (
-        <Load error={error} />
-      ) : Object.values(data).flat().length ? (
-        Object.entries(data).map(([group, list]) =>
-          list.length ? (
-            <div key={group}>
-              <p>{group}</p>
-              {list.map((x) => {
-                const i = x.name.toLowerCase().indexOf(term.toLowerCase());
-                return (
-                  <Link
-                    key={x.href + x.name}
-                    className="line"
-                    href={x.href}
-                    onClick={() => {
-                      sessionStorage.setItem(
-                        key,
-                        JSON.stringify(
-                          [term, ...recent.filter((v) => v !== term)].slice(
-                            0,
-                            4,
-                          ),
-                        ),
-                      );
-                      open(null);
-                    }}
-                  >
-                    {i < 0 ? (
-                      x.name
-                    ) : (
-                      <span>
-                        {x.name.slice(0, i)}
-                        <mark>{x.name.slice(i, i + term.length)}</mark>
-                        {x.name.slice(i + term.length)}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
+    <div ref={wrapRef} className="inline-search">
+      <div className="inline-search-field">
+        <Search />
+        <input
+          ref={inputRef}
+          type="search"
+          aria-label="Search workspace"
+          placeholder="Search callers, transcripts and team…"
+          value={s}
+          onFocus={() => setFocused(true)}
+          onChange={(e) => {
+            set(e.target.value);
+            setFocused(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setFocused(false);
+              e.currentTarget.blur();
+            }
+          }}
+        />
+      </div>
+
+      {showDrop && (
+        <div className="inline-search-drop" role="listbox" aria-label="Search results">
+          {trimmed.length < 1 ? (
+            <div className="inline-search-group">
+              <small className="inline-search-label">Recent searches</small>
+              {recent.map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  className="inline-search-item"
+                  onClick={() => {
+                    set(v);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {v}
+                </button>
+              ))}
             </div>
-          ) : null,
-        )
-      ) : (
-        <p>No matching records</p>
+          ) : error ? (
+            <p className="inline-search-empty">{error.message}</p>
+          ) : !data || (isFetching && term !== trimmed) ? (
+            <p className="inline-search-empty">Searching…</p>
+          ) : groups.length ? (
+            groups.map(([group, list]) => (
+              <div key={group} className="inline-search-group">
+                <small className="inline-search-label">{group}</small>
+                {list.map((x) => {
+                  const i = x.name.toLowerCase().indexOf(term.toLowerCase());
+                  return (
+                    <Link
+                      key={x.href + x.name}
+                      className="inline-search-item"
+                      href={x.href}
+                      onClick={() => {
+                        saveRecent(term);
+                        setFocused(false);
+                      }}
+                    >
+                      {i < 0 ? (
+                        x.name
+                      ) : (
+                        <span>
+                          {x.name.slice(0, i)}
+                          <mark>{x.name.slice(i, i + term.length)}</mark>
+                          {x.name.slice(i + term.length)}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            ))
+          ) : (
+            <p className="inline-search-empty">No matching records</p>
+          )}
+        </div>
       )}
     </div>
   );
 }
 
 function Workspace({ route }) {
+  const transitioning = useTransitioning();
   const { data: me, error, refetch } = useData("me");
-  const notices = useData(me ? "notifications" : "", 30000).data;
   const [pop, open] = useState(null),
     [expanded, setExpanded] = useState(false),
     [dark, theme] = useState(false),
     [mobile, show] = useState(false),
     [menu, toggle] = useState(false);
   const save = useSave();
+  const searchRef = useRef(null);
+  const seenCallRef = useRef(null);
+  const latestCalls = useData(me ? "calls?range=Today&page=1" : "", 10000).data;
+
+  // Auto-open post-call wrap-up modal when a new unlogged call arrives
+  useEffect(() => {
+    const newest = latestCalls?.items?.[0];
+    if (!newest) return;
+    if (seenCallRef.current === null) {
+      seenCallRef.current = newest.id;
+      return;
+    }
+    if (newest.id !== seenCallRef.current) {
+      seenCallRef.current = newest.id;
+      if (!newest.leadId && me?.permissions?.includes("leads.write")) {
+        open({ kind: "lead", call: newest });
+      }
+    }
+  }, [latestCalls, me]);
 
   useEffect(() => {
     setExpanded(localStorage.sidebar === "expanded");
@@ -250,7 +308,7 @@ function Workspace({ route }) {
     function keys(e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        open({ kind: "search" });
+        searchRef.current?.focus();
       }
       if (e.key === "Escape") {
         toggle(false);
@@ -261,6 +319,12 @@ function Workspace({ route }) {
     return () => window.removeEventListener("keydown", keys);
   }, []);
 
+  // Automatically close popovers / mobile drawer on route change
+  useEffect(() => {
+    show(false);
+    toggle(false);
+  }, [route]);
+
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
@@ -270,7 +334,7 @@ function Workspace({ route }) {
   const [root, id] = route.split("/"),
     active =
       nav.find((x) => route === x[0] || route.startsWith(x[0] + "/")) ||
-      nav.find((x) => x[0].startsWith(root));
+      (root === "calls" ? nav.find((x) => x[0] === "calls/history") : nav.find((x) => x[0].startsWith(root)));
   const signout = async () => {
     await api("logout", {});
     sessionStorage.clear();
@@ -326,11 +390,11 @@ function Workspace({ route }) {
           </div>
           <nav>
             <small>Workspace</small>
-            {group(0, 6)}
+            {group(0, 5)}
             {can("users.manage") && (
               <>
                 <small>Administration</small>
-                {group(6, nav.length)}
+                {group(5, nav.length)}
               </>
             )}
           </nav>
@@ -369,14 +433,7 @@ function Workspace({ route }) {
             <span className="header-title">
               {active?.[1] || pretty(root)}
             </span>
-            <button
-              className="search"
-              aria-label="Global search"
-              onClick={() => open({ kind: "search" })}
-            >
-              <span>Search workspace…</span>
-              <Search />
-            </button>
+            <InlineSearch inputRef={searchRef} />
             <div className="header-spacer" />
             {me.demo && <span className="demo">Demo</span>}
             <button
@@ -389,23 +446,6 @@ function Workspace({ route }) {
             >
               {dark ? <Sun /> : <Moon />}
             </button>
-            <button
-              aria-label="Notifications"
-              className="icon-circle bell"
-              onClick={() => open({ kind: "notifications" })}
-            >
-              <Bell />
-              {!!notices?.unread && <b>{notices.unread}</b>}
-            </button>
-            {can("leads.write") && (
-              <button
-                type="button"
-                className="header-cta"
-                onClick={() => open({ kind: "lead" })}
-              >
-                New enquiry
-              </button>
-            )}
             <div className="header-user-wrap">
               <button
                 type="button"
@@ -433,22 +473,24 @@ function Workspace({ route }) {
               )}
             </div>
           </header>
-          <main>
-            {active && !can(active[3]) ? (
-              <p>Access denied</p>
-            ) : root === "dashboard" || root === "analytics" ? (
-              <Dashboard report={root === "analytics"} />
-            ) : root === "calls" ? (
-              ["recent", "history"].includes(id) ? (
-                <Calls recent={id === "recent"} />
+          <main className={transitioning ? "page-stage is-leaving" : "page-stage"}>
+            <div key={route} className="page-enter">
+              {active && !can(active[3]) ? (
+                <p>Access denied</p>
+              ) : root === "dashboard" || root === "analytics" ? (
+                <Dashboard report={root === "analytics"} />
+              ) : root === "calls" || root === "leads" ? (
+                ["recent", "history"].includes(id) || root === "leads" ? (
+                  <Calls recent={id === "recent"} />
+                ) : (
+                  <Detail id={id} />
+                )
+              ) : root === "follow-ups" ? (
+                <CRM leads={false} id={id} />
               ) : (
-                <Detail id={id} />
-              )
-            ) : root === "leads" || root === "follow-ups" ? (
-              <CRM leads={root === "leads"} id={id} />
-            ) : (
-              <Admin page={root} />
-            )}
+                <Admin page={root} />
+              )}
+            </div>
           </main>
         </div>
       </div>
@@ -459,9 +501,7 @@ function Workspace({ route }) {
               call: "Call details",
               task: pop.task ? "Edit follow-up" : "Schedule follow-up",
               user: pop.user ? "Edit member" : "Add member",
-              lead: pop.lead ? "Edit lead" : "New enquiry",
-              search: "Search workspace",
-              notifications: "Notifications",
+              lead: "Log call details",
               export: "Export records",
             }[pop.kind]
           }
@@ -470,30 +510,6 @@ function Workspace({ route }) {
         >
           {pop.kind === "call" ? (
             <Detail id={pop.id} drawer initial={pop.tab} />
-          ) : pop.kind === "search" ? (
-            <Finder />
-          ) : pop.kind === "notifications" ? (
-            <div className="pad stack">
-              <button onClick={() => save("notifications")}>
-                Mark all as read
-              </button>
-              {notices?.items.map((n) => (
-                <Link
-                  key={n.id}
-                  href={n.href}
-                  className={"line " + (!n.read ? "unread" : "")}
-                  onClick={() => {
-                    void save("notifications/" + n.id);
-                    open(null);
-                  }}
-                >
-                  {n.title}
-                  <small>{date(n.createdAt)}</small>
-                </Link>
-              ))}
-              {!notices?.items.length && <p>No notifications</p>}
-              {can("reports.export") && <Exports />}
-            </div>
           ) : (
             <Editor pop={pop} />
           )}
@@ -516,7 +532,7 @@ export default function Portal({ route, demo }) {
       {route === "login" ? (
         <Login demo={demo} />
       ) : (
-        <Workspace key={route} route={route} />
+        <Workspace route={route} />
       )}
     </QueryClientProvider>
   );

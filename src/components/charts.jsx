@@ -7,7 +7,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { PhoneCall, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import { rate } from "./core.js";
 
 export function Trend({ rows, mode }) {
@@ -99,31 +99,22 @@ export function Trend({ rows, mode }) {
   );
 }
 
-/** Radial 6-petal call breakdown inspired by the reference image */
+/** Clean horizontal bar breakdown (inspired by the reference palette, kept simple) */
 export function RadialTrends({ s, completion, onFilter }) {
   const total = s.total || 1;
   const metrics = [
-    { label: "Answer rate", pct: s.total ? (rate(s.answered, s.total) ?? 0) : 0, angle: -90 },
-    { label: "Incoming", pct: s.total ? (rate(s.incoming, total) ?? 0) : 0, angle: -30 },
-    { label: "Outgoing", pct: s.total ? (rate(s.outgoing, total) ?? 0) : 0, angle: 30 },
-    { label: "Missed", pct: s.total ? (rate(s.missed, total) ?? 0) : 0, angle: 90 },
-    { label: "Recorded", pct: s.total ? (rate(s.recordings, total) ?? 0) : 0, angle: 150 },
-    { label: "Follow-ups", pct: completion ?? 0, angle: 210 },
+    { label: "Answer rate", pct: s.total ? (rate(s.answered, s.total) ?? 0) : 0, color: "#16a34a" },
+    { label: "Incoming", pct: s.total ? (rate(s.incoming, total) ?? 0) : 0, color: "#18181b" },
+    { label: "Outgoing", pct: s.total ? (rate(s.outgoing, total) ?? 0) : 0, color: "#64748b" },
+    { label: "Recorded", pct: s.total ? (rate(s.recordings, total) ?? 0) : 0, color: "#16a34a" },
+    { label: "Follow-ups", pct: completion ?? 0, color: "#d97706" },
+    { label: "Missed", pct: s.total ? (rate(s.missed, total) ?? 0) : 0, color: "#dc2626" },
   ];
-
-  const cx = 145;
-  const cy = 145;
-
-  const petalColor = (pct) => {
-    if (pct >= 70) return "#86efac";
-    if (pct >= 40) return "#fcd34d";
-    return "#fca5a5";
-  };
 
   return (
     <div className="flower-panel">
       <div className="flower-head">
-        <h2>Call trends</h2>
+        <h2>Call breakdown</h2>
         {onFilter && (
           <button type="button" className="flower-filter" onClick={onFilter}>
             <SlidersHorizontal size={14} />
@@ -131,65 +122,24 @@ export function RadialTrends({ s, completion, onFilter }) {
           </button>
         )}
       </div>
-      <div className="flower-wrap">
-        <svg viewBox="0 0 290 290" className="flower-svg" aria-hidden="true">
-          <defs>
-            <filter id="petal-glow" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="12" />
-            </filter>
-          </defs>
-          {metrics.map((m) => (
-            <rect
-              key={"base-" + m.label}
-              x={cx - 38}
-              y={cy - 122}
-              width="76"
-              height="122"
-              rx="38"
-              fill="var(--tint)"
-              stroke="var(--line)"
-              strokeWidth="1"
-              transform={`rotate(${m.angle + 90} ${cx} ${cy})`}
-            />
-          ))}
-          <g filter="url(#petal-glow)" opacity="0.82">
-            {metrics.map((m) => {
-              const reach = Math.max(40, Math.min(104, 34 + m.pct * 0.72));
-              return (
-                <ellipse
-                  key={"glow-" + m.label}
-                  cx={cx}
-                  cy={cy - reach * 0.56}
-                  rx={24}
-                  ry={reach * 0.48}
-                  fill={petalColor(m.pct)}
-                  transform={`rotate(${m.angle + 90} ${cx} ${cy})`}
-                />
-              );
-            })}
-          </g>
-        </svg>
-
-        {metrics.map((m) => {
-          const rad = (m.angle * Math.PI) / 180;
-          const r = 84;
-          const left = cx + r * Math.cos(rad);
-          const top = cy + r * Math.sin(rad);
-          return (
-            <div
-              key={m.label}
-              className="flower-label"
-              style={{ left: `${left}px`, top: `${top}px` }}
-            >
-              <strong>{m.pct}%</strong>
+      <div className="simple-breakdown">
+        {metrics.map((m) => (
+          <div key={m.label} className="simple-bar-row">
+            <div className="simple-bar-meta">
               <span>{m.label}</span>
+              <strong>{m.pct}%</strong>
             </div>
-          );
-        })}
-
-        <div className="flower-center" aria-hidden="true">
-          <PhoneCall />
-        </div>
+            <div className="simple-bar-track">
+              <div
+                className="simple-bar-fill"
+                style={{
+                  width: `${Math.max(2, Math.min(100, m.pct))}%`,
+                  background: m.color,
+                }}
+              />
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
