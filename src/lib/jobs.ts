@@ -52,8 +52,7 @@ export async function requestTranscript(
   permit(a, "transcripts.generate");
   check(demo || process.env.SARVAM_API_KEY, "Sarvam is not configured", 409);
   const institutionId = a.institutionId;
-  return db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Institution" WHERE id=${institutionId}::uuid FOR UPDATE`;
+  return db.$transaction(async (tx: any) => {
     const call = await tx.call.findFirstOrThrow({
       where: { ...a.scope, id: resource },
       include: { transcripts: { orderBy: { version: "desc" }, take: 1 } },
@@ -299,10 +298,7 @@ export async function run(j: BackgroundJob) {
   console.log(JSON.stringify({ job: id, kind, status, attempt: j.attempts }));
 }
 export async function claim() {
-  const [j] = await db.$queryRaw<
-    BackgroundJob[]
-  >`UPDATE "BackgroundJob" SET status='PROCESSING',"lockedAt"=now(),"updatedAt"=now(),attempts=attempts+1 WHERE id=(SELECT b.id FROM "BackgroundJob" b JOIN "Institution" i ON i.id=b."institutionId" WHERE i.demo=${demo} AND ((b.status IN ('QUEUED','RETRYING') AND b."runAt"<=now()) OR (b.status='PROCESSING' AND b."lockedAt"<now()-interval '5 minutes')) ORDER BY b."runAt" LIMIT 1 FOR UPDATE OF b SKIP LOCKED) RETURNING *`;
-  return j;
+  return (await db.claimJob(demo)) as BackgroundJob | null;
 }
 export async function cancel(a: Actor, id: string) {
   const j = await db.backgroundJob.findFirstOrThrow({

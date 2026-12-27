@@ -21,6 +21,14 @@ import * as read from "../src/lib/read";
 import { write } from "../src/lib/write";
 import { audio } from "../src/lib/integrations/telephony";
 import { pathFor } from "../src/lib/exports";
+import { setLinePresence } from "../src/lib/ivr";
+import {
+  broadcastPresence,
+  disconnectUserSession,
+  markUserOffline,
+  markUserOnline,
+  registerPresenceStream,
+} from "../src/lib/presence";
 
 const DIST = path.resolve(process.cwd(), "dist");
 const PORT = Number(process.env.PORT || 3210);
@@ -45,7 +53,7 @@ const MIME: Record<string, string> = {
 };
 
 const ROUTE_RE =
-  /^\/(login|dashboard|calls\/(recent|history|[a-f0-9-]{36})|leads|follow-ups|analytics|team|integrations|help|exports|profile|(?:leads|follow-ups)\/[a-f0-9-]{36})$/;
+  /^\/(login|dashboard|calling|ivr|calls\/(recent|history|[a-f0-9-]{36})|leads|follow-ups|analytics|team|integrations|help|exports|profile|(?:leads|follow-ups)\/[a-f0-9-]{36})$/;
 
 function securityHeaders(res: http.ServerResponse) {
   res.setHeader(
@@ -135,6 +143,19 @@ async function handleGet(
     });
   if (apiPath === "me")
     return sendJson(res, { data: await read.me(a), requestId });
+  if (root === "calling") {
+    if (id === "contacts")
+      return sendJson(res, {
+        data: await read.callingContacts(a, q.q || ""),
+        requestId,
+      });
+    if (id === "ivr")
+      return sendJson(res, {
+        data: await (await import("../src/lib/ivr")).getIvrOverview(a.institutionId),
+        requestId,
+      });
+    return sendJson(res, { data: await read.callingWorkspace(a), requestId });
+  }
   if (root === "dashboard")
     return sendJson(res, { data: await read.home(a, q), requestId });
   if (root === "analytics")
@@ -310,7 +331,7 @@ async function handleApi(
           503,
         );
       } else if (apiPath === "health/database") {
-        await db.$queryRaw`SELECT 1`;
+        await db.ping();
       } else if (apiPath === "health/integrations") {
         return sendJson(res, {
           data: { configured: demo, mode: demo ? "demo" : "incomplete" },
@@ -360,12 +381,20 @@ async function handleApi(
       ]);
       const u = await db.user.findFirst({
         where: { email, active: true, institution: { demo } },
+        include: { userRole: { include: { role: true } } },
       });
       const valid = await verify(
         password,
         u?.hash || "missing:" + "0".repeat(128),
       );
       check(u && valid, "Invalid email or password", 401);
+      const roleName = u.userRole?.role.name || "STAFF";
+      const isManagerOrAdmin = [
+        "SUPER_ADMIN",
+        "INSTITUTION_ADMIN",
+        "MANAGER",
+      ].includes(roleName);
+      const home = isManagerOrAdmin ? "/dashboard" : "/calling";
       const key = randomBytes(36).toString("hex");
       await db.session.create({
         data: {
@@ -374,6 +403,9 @@ async function handleApi(
           expires: new Date(Date.now() + 28800000),
         },
       });
+      markUserOnline(u.id);
+      await setLinePresence(u.institutionId, u.id, "Free");
+      broadcastPresence(u.institutionId, { userId: u.id, event: "login" });
       const cookieFlags = [
         `campus=${encodeURIComponent(key)}`,
         "HttpOnly",
@@ -382,13 +414,37 @@ async function handleApi(
         "Path=/",
         ...(!demo ? ["Secure"] : []),
       ].join("; ");
-      return sendJson(res, { data: { ok: true }, requestId }, 200, {
-        "Set-Cookie": cookieFlags,
-      });
+      return sendJson(
+        res,
+        { data: { ok: true, role: roleName, home }, requestId },
+        200,
+        {
+          "Set-Cookie": cookieFlags,
+        },
+      );
     }
 
     if (apiPath === "logout" && method === "POST") {
+      const existing = await db.session.findFirst({
+        where: { token },
+        include: { user: { select: { id: true, institutionId: true } } },
+      });
       await db.session.deleteMany({ where: { token } });
+      if (existing) {
+        // Also clear all other stale sessions for this user so logout always reflects immediately
+        await db.session.deleteMany({ where: { userId: existing.user.id } });
+        markUserOffline(existing.user.id);
+        disconnectUserSession(existing.user.institutionId, existing.user.id);
+        await setLinePresence(
+          existing.user.institutionId,
+          existing.user.id,
+          "Offline",
+        );
+        broadcastPresence(existing.user.institutionId, {
+          userId: existing.user.id,
+          event: "logout",
+        });
+      }
       return sendJson(res, { data: true, requestId }, 200, {
         "Set-Cookie": "campus=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/",
       });
@@ -405,12 +461,31 @@ async function handleApi(
       .record(z.string(), z.string().max(300))
       .parse(Object.fromEntries(url.searchParams));
 
+    if (method === "GET" && apiPath === "presence/stream") {
+      registerPresenceStream(
+        req,
+        res,
+        a.institutionId,
+        a.id,
+        token,
+        () => setLinePresence(a.institutionId, a.id, "Offline"),
+      );
+      return;
+    }
+
     if (method === "GET") {
       await handleGet(a, apiPath, q, req, res, requestId);
       return;
     }
 
     const data = await write(a, apiPath, method, body);
+    if (
+      apiPath.startsWith("calling/") ||
+      apiPath === "calls/initiate" ||
+      /^calls\/[^/]+\/complete$/.test(apiPath)
+    ) {
+      broadcastPresence(a.institutionId, { userId: a.id, event: apiPath });
+    }
     sendJson(res, { data: data ?? null, requestId });
   } catch (e) {
     const code = e && typeof e === "object" && "code" in e ? e.code : null;

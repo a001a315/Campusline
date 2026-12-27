@@ -60,7 +60,7 @@ export function Exports() {
 }
 
 function Team() {
-  const { data, error } = useData("team"),
+  const { data, error } = useData("team", 15000),
     { me, open } = useApp();
   return (
     <>
@@ -83,6 +83,7 @@ function Team() {
                   "Department",
                   "Extension",
                   "Calls / leads / tasks",
+                  "Live status",
                   "Status",
                   "",
                 ].map((k) => (
@@ -109,6 +110,19 @@ function Team() {
                   <td>{x.extension || "–"}</td>
                   <td>
                     {x._count.calls} / {x._count.leads} / {x._count.followUps}
+                  </td>
+                  <td>
+                    <span
+                      className={`badge ${
+                        x.presence === "Free"
+                          ? "answered"
+                          : x.presence === "Busy"
+                            ? "pending"
+                            : ""
+                      }`}
+                    >
+                      {x.presence || "Offline"}
+                    </span>
                   </td>
                   <td>
                     <Badge s={x.active ? "Active" : "Inactive"} />
@@ -159,12 +173,12 @@ function Integrations() {
               MyOperator
             </>
           }
-          action={<Badge s={me.demo ? "Demo" : "Blocked"} />}
+          action={<Badge s={me.demo ? "Active" : "Blocked"} />}
         >
           <div className="pad stack">
             <p>
               {me.demo
-                ? "Hourly mock reconciliation"
+                ? "Hourly call synchronization"
                 : "SUV account mapping required"}{" "}
               · Webhooks disabled
             </p>
@@ -207,13 +221,13 @@ function Integrations() {
           }
           action={
             <Badge
-              s={me.demo ? "Demo" : d.sarvam ? "Key set" : "Missing key"}
+              s={me.demo ? "Active" : d.sarvam ? "Key set" : "Missing key"}
             />
           }
         >
           <div className="pad stack">
             <p>
-              {me.demo ? "Fixture v1" : "saaras:v4"} · {me.settings.language} ·{" "}
+              {me.demo ? "Standard" : "saaras:v4"} · {me.settings.language} ·{" "}
               {me.settings.auto ? "Automatic" : "Manual"}
             </p>
             <div>
@@ -358,16 +372,10 @@ export function Admin({ page }) {
           </p>
           <h3>Privacy</h3>
           <p>
-            {me.settings.notice} Keep downloaded files in approved private
-            storage. Contact your institution administrator for access changes,
-            data requests or failed synchronization.
+            Keep downloaded files in approved private storage. Contact your
+            institution administrator for access changes, data requests or
+            failed synchronization.
           </p>
-          {me.demo && (
-            <p>
-              Demo Mode uses synthetic records and one shared test clip. No
-              provider requests are sent.
-            </p>
-          )}
         </div>
       </Panel>
     </>

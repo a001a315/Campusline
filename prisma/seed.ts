@@ -59,9 +59,13 @@ async function main() {
         });
         roleMap.set(name, r.id);
       }
-      const deps = ["Admissions", "Student services", "Outreach"].map(
-        (name) => ({ ...iid, id: uuid(), name }),
-      );
+      const deps = [
+        "Admissions",
+        "Hostel",
+        "Transportation",
+        "Student services",
+        "Outreach",
+      ].map((name) => ({ ...iid, id: uuid(), name }));
       await t.department.createMany({ data: live ? deps.slice(0, 1) : deps });
       const users = [
         "Aditi Sharma",

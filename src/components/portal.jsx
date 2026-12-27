@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
   AudioLines,
   ChartNoAxesCombined,
@@ -12,7 +12,9 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
+  Phone,
   PhoneCall,
+  PhoneIncoming,
   Plug,
   Search,
   Sun,
@@ -37,6 +39,8 @@ import {
 } from "./shared.jsx";
 import { pretty } from "./core.js";
 import Dashboard from "./dashboard.jsx";
+import WebCalling from "./calling.jsx";
+import IvrLine from "./ivr.jsx";
 import { Calls, Detail } from "./calls.jsx";
 import { CRM, Editor } from "./crm.jsx";
 import { Admin, Exports } from "./admin.jsx";
@@ -50,6 +54,16 @@ const nav = [
   ["team", "Team Members", Users, "users.manage"],
   ["integrations", "Integrations", Plug, "integrations.manage"],
 ];
+
+const employeeNav = [
+  ["calling", "Web Calling", Phone, ""],
+  ["ivr", "IVR Menu", PhoneIncoming, ""],
+  ["calls/history", "My Calls", History, ""],
+  ["follow-ups", "My Follow-ups", CalendarClock, ""],
+];
+
+const isAdminRole = (role) =>
+  ["SUPER_ADMIN", "INSTITUTION_ADMIN", "MANAGER"].includes(role);
 
 function Brand() {
   return (
@@ -93,8 +107,8 @@ function Login({ demo }) {
           className="form"
           onSubmit={handleSubmit(async (data) => {
             try {
-              await api("login", data);
-              location.replace("/dashboard");
+              const res = await api("login", data);
+              location.replace(res?.home || "/dashboard");
             } catch (e) {
               set(e.message);
             }
@@ -128,13 +142,31 @@ function Login({ demo }) {
           </button>
         </form>
         {demo && (
-          <div className="hint">
-            <strong>Demo Mode</strong>
-            <p>
-              Use the prefilled administrator account or sign in as
-              counsellor@demo.test with the same password. All records are
-              synthetic.
-            </p>
+          <div className="login-roles">
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                reset({
+                  email: "admin@demo.test",
+                  password: "Campus-demo-2026",
+                })
+              }
+            >
+              Admin login
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                reset({
+                  email: "counsellor@demo.test",
+                  password: "Campus-demo-2026",
+                })
+              }
+            >
+              Employee login
+            </button>
           </div>
         )}
       </div>
@@ -275,6 +307,7 @@ function InlineSearch({ inputRef }) {
 
 function Workspace({ route }) {
   const transitioning = useTransitioning();
+  const queryClient = useQueryClient();
   const { data: me, error, refetch } = useData("me");
   const [pop, open] = useState(null),
     [expanded, setExpanded] = useState(false),
@@ -296,11 +329,16 @@ function Workspace({ route }) {
     }
     if (newest.id !== seenCallRef.current) {
       seenCallRef.current = newest.id;
-      if (!newest.leadId && me?.permissions?.includes("leads.write")) {
+      if (
+        !route.startsWith("calling") &&
+        newest.provider !== "Demo Web" &&
+        !newest.leadId &&
+        me?.permissions?.includes("leads.write")
+      ) {
         open({ kind: "lead", call: newest });
       }
     }
-  }, [latestCalls, me]);
+  }, [latestCalls, me, route]);
 
   useEffect(() => {
     setExpanded(localStorage.sidebar === "expanded");
@@ -329,12 +367,34 @@ function Workspace({ route }) {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
+  // Real-time presence stream (updates login/logout & Free/Busy instantly)
+  useEffect(() => {
+    if (!me?.id || typeof EventSource === "undefined") return;
+    const es = new EventSource("/api/presence/stream");
+    const onPresence = () => {
+      if (me.permissions?.includes("users.manage")) {
+        void queryClient.invalidateQueries({ queryKey: ["team"] });
+      }
+      void queryClient.invalidateQueries({ queryKey: ["calling/workspace"] });
+      void queryClient.invalidateQueries({ queryKey: ["calling/ivr"] });
+    };
+    es.addEventListener("presence", onPresence);
+    return () => {
+      es.removeEventListener("presence", onPresence);
+      es.close();
+    };
+  }, [me?.id, me?.permissions, queryClient]);
+
   if (!me) return <Load error={error} retry={refetch} />;
   const can = (p) => !p || me.permissions.includes(p);
+  const employeeMode = !isAdminRole(me.role);
+  const activeNav = employeeMode ? employeeNav : nav;
   const [root, id] = route.split("/"),
     active =
-      nav.find((x) => route === x[0] || route.startsWith(x[0] + "/")) ||
-      (root === "calls" ? nav.find((x) => x[0] === "calls/history") : nav.find((x) => x[0].startsWith(root)));
+      activeNav.find((x) => route === x[0] || route.startsWith(x[0] + "/")) ||
+      (root === "calls"
+        ? activeNav.find((x) => x[0] === "calls/history")
+        : activeNav.find((x) => x[0].startsWith(root)));
   const signout = async () => {
     await api("logout", {});
     sessionStorage.clear();
@@ -356,6 +416,20 @@ function Workspace({ route }) {
         </Link>
       ) : null,
     );
+  const employeeGroup = () =>
+    employeeNav.map(([link, title, Icon]) => (
+      <Link
+        key={link}
+        aria-current={active?.[0] === link ? "page" : undefined}
+        className={active?.[0] === link ? "current" : ""}
+        href={"/" + link}
+        title={title}
+      >
+        <Icon />
+        <span>{title}</span>
+        {link === "follow-ups" && me.pending > 0 && <b>{me.pending}</b>}
+      </Link>
+    ));
 
   return (
     <Context.Provider value={{ me, can, open }}>
@@ -389,17 +463,26 @@ function Workspace({ route }) {
             <span>{me.institution}</span>
           </div>
           <nav>
-            <small>Workspace</small>
-            {group(0, 5)}
-            {can("users.manage") && (
+            {employeeMode ? (
               <>
-                <small>Administration</small>
-                {group(5, nav.length)}
+                <small>Employee Desk</small>
+                {employeeGroup()}
+              </>
+            ) : (
+              <>
+                <small>Workspace</small>
+                {group(0, 5)}
+                {can("users.manage") && (
+                  <>
+                    <small>Administration</small>
+                    {group(5, nav.length)}
+                  </>
+                )}
               </>
             )}
           </nav>
           <div className="bottom">
-            {can("reports.export") && (
+            {!employeeMode && can("reports.export") && (
               <Link href="/exports" title="Exports">
                 <Download />
                 <span>Exports</span>
@@ -431,11 +514,10 @@ function Workspace({ route }) {
               <Menu />
             </button>
             <span className="header-title">
-              {active?.[1] || pretty(root)}
+              {active?.[1] || (employeeMode ? "Web Calling" : pretty(root))}
             </span>
             <InlineSearch inputRef={searchRef} />
             <div className="header-spacer" />
-            {me.demo && <span className="demo">Demo</span>}
             <button
               aria-label="Toggle theme"
               className="icon-circle"
@@ -475,7 +557,23 @@ function Workspace({ route }) {
           </header>
           <main className={transitioning ? "page-stage is-leaving" : "page-stage"}>
             <div key={route} className="page-enter">
-              {active && !can(active[3]) ? (
+              {employeeMode ? (
+                root === "calls" ? (
+                  id && !["recent", "history"].includes(id) ? (
+                    <Detail id={id} />
+                  ) : (
+                    <Calls recent={id === "recent"} />
+                  )
+                ) : root === "follow-ups" ? (
+                  <CRM leads={false} id={id} />
+                ) : root === "ivr" ? (
+                  <IvrLine />
+                ) : root === "profile" || root === "help" ? (
+                  <Admin page={root} />
+                ) : (
+                  <WebCalling />
+                )
+              ) : active && !can(active[3]) ? (
                 <p>Access denied</p>
               ) : root === "dashboard" || root === "analytics" ? (
                 <Dashboard report={root === "analytics"} />

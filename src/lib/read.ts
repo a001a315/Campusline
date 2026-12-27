@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { Actor, db, permit, person } from "./db";
 import { check, dates, day, midnight, rate } from "./core";
+import { getIncomingRingingCall, getIvrOverview } from "./ivr";
 export type Query = Record<string, string>;
 const page = (q: Query) => ({
   take: 20,
@@ -258,19 +259,59 @@ export async function home(a: Actor, q: Query) {
     };
   };
   const bucket = span === 86400000 ? "hour" : "day";
-  const trends = async (group: string) =>
-    db.$queryRaw<
+  const step = bucket === "hour" ? 3600000 : 86400000;
+  const trends = async () => {
+    const callRows = await db.call.findMany({
+      where: { ...scope, startedAt: period },
+      select: { startedAt: true, duration: true, direction: true, status: true },
+    });
+    const buckets = new Map<
+      number,
       {
         bucket: Date;
-        average: number;
+        durations: number[];
         incoming: number;
         outgoing: number;
         answered: number;
         missed: number;
-      }[]
-    >(
-      Prisma.sql`SELECT date_trunc(${group},"startedAt"+interval '330 minutes') as bucket, COALESCE(avg(duration) filter(where status='Answered'),0)::int average, count(*) filter(where direction='Incoming')::int incoming,count(*) filter(where direction='Outgoing')::int outgoing,count(*) filter(where status='Answered')::int answered,count(*) filter(where status='Missed')::int missed FROM "Call" WHERE "institutionId"=${a.institutionId}::uuid AND "startedAt">=${start.toISOString().slice(0, -1)}::timestamp AND "startedAt"<${end.toISOString().slice(0, -1)}::timestamp ${scope.employeeId ? Prisma.sql`AND "employeeId"=${scope.employeeId}::uuid` : Prisma.empty} GROUP BY 1 ORDER BY 1`,
-    );
+      }
+    >();
+    for (const row of callRows) {
+      const istMs = +new Date(row.startedAt) + 19800000;
+      const key = Math.floor(istMs / step) * step;
+      let b = buckets.get(key);
+      if (!b) {
+        b = {
+          bucket: new Date(key),
+          durations: [],
+          incoming: 0,
+          outgoing: 0,
+          answered: 0,
+          missed: 0,
+        };
+        buckets.set(key, b);
+      }
+      if (row.direction === "Incoming") b.incoming++;
+      if (row.direction === "Outgoing") b.outgoing++;
+      if (row.status === "Answered") {
+        b.answered++;
+        b.durations.push(row.duration || 0);
+      }
+      if (row.status === "Missed") b.missed++;
+    }
+    return Array.from(buckets.values())
+      .sort((a, b) => +a.bucket - +b.bucket)
+      .map((b) => ({
+        bucket: b.bucket,
+        average: b.durations.length
+          ? Math.round(b.durations.reduce((x, y) => x + y, 0) / b.durations.length)
+          : 0,
+        incoming: b.incoming,
+        outgoing: b.outgoing,
+        answered: b.answered,
+        missed: b.missed,
+      }));
+  };
   const pipeline = { ...scope, mergedInto: null, createdAt: period };
   const [
     stats,
@@ -292,7 +333,7 @@ export async function home(a: Actor, q: Query) {
   ] = await Promise.all([
     counts(period),
     counts({ gte: new Date(+start - span), lt: start }),
-    trends(bucket),
+    trends(),
     db.call.findMany({
       where,
       orderBy: { startedAt: "desc" },
@@ -342,10 +383,9 @@ export async function home(a: Actor, q: Query) {
       where: { ...scope, due: period, status: { not: "Cancelled" } },
     }),
   ]);
-  const step = bucket === "hour" ? 3600000 : 86400000;
   const series = Array.from({ length: span / step }, (_, i) => {
     const stamp = +start + 19800000 + step * i;
-    const r = rows.find((x) => +x.bucket === stamp);
+    const r = rows.find((x: any) => Math.floor(+x.bucket / step) * step === Math.floor(stamp / step) * step);
     return {
       label: new Date(stamp).toLocaleString(
         "en-IN",
@@ -401,28 +441,53 @@ export async function reports(a: Actor, q: Query) {
   permit(a, "analytics.read");
   const createdAt = dates(q),
     call = { ...a.scope, ...(q.employee && { employeeId: q.employee }) };
-  const [summary, status, downloads, processing, hours] = await Promise.all([
-    home(a, q),
-    db.transcript.groupBy({
-      by: ["status"],
-      where: { call, createdAt },
-      _count: true,
-    }),
-    db.auditLog.count({
-      where: {
-        institutionId: a.institutionId,
-        action: "Recording downloaded",
-        createdAt,
-      },
-    }),
-    db.$queryRaw<
-      { seconds: number; average: number }[]
-    >`SELECT sum(c.duration)::int seconds,avg(EXTRACT(epoch FROM (t."processedAt"-t."createdAt")))::float average FROM "Transcript" t JOIN "Call" c ON c.id=t."callId" WHERE c."institutionId"=${a.institutionId}::uuid AND (${q.employee || null}::uuid IS NULL OR c."employeeId"=${q.employee || null}::uuid) AND t.status='COMPLETED' AND t."createdAt">=${createdAt.gte.toISOString().slice(0, -1)}::timestamp AND t."createdAt"<${createdAt.lt.toISOString().slice(0, -1)}::timestamp`,
-    db.$queryRaw<
-      { hour: number; total: number }[]
-    >`SELECT extract(hour FROM "startedAt"+interval '330 minutes')::int AS "hour",count(*)::int total FROM "Call" WHERE "institutionId"=${a.institutionId}::uuid AND (${q.employee || null}::uuid IS NULL OR "employeeId"=${q.employee || null}::uuid) AND "startedAt">=${createdAt.gte.toISOString().slice(0, -1)}::timestamp AND "startedAt"<${createdAt.lt.toISOString().slice(0, -1)}::timestamp GROUP BY 1 ORDER BY 1`,
-  ]);
-  return { ...summary, status, downloads, processing: processing[0], hours };
+  const [summary, status, downloads, completedTranscripts, callsForHours] =
+    await Promise.all([
+      home(a, q),
+      db.transcript.groupBy({
+        by: ["status"],
+        where: { call, createdAt },
+        _count: true,
+      }),
+      db.auditLog.count({
+        where: {
+          institutionId: a.institutionId,
+          action: "Recording downloaded",
+          createdAt,
+        },
+      }),
+      db.transcript.findMany({
+        where: { call, status: "COMPLETED", createdAt },
+        include: { call: { select: { duration: true } } },
+      }),
+      db.call.findMany({
+        where: { ...call, startedAt: createdAt },
+        select: { startedAt: true },
+      }),
+    ]);
+  let totalSec = 0;
+  let procSum = 0;
+  let procCount = 0;
+  for (const t of completedTranscripts) {
+    totalSec += t.call?.duration || 0;
+    if (t.processedAt && t.createdAt) {
+      procSum += (+new Date(t.processedAt) - +new Date(t.createdAt)) / 1000;
+      procCount++;
+    }
+  }
+  const processing = {
+    seconds: totalSec,
+    average: procCount ? procSum / procCount : 0,
+  };
+  const hourMap = new Map<number, number>();
+  for (const c of callsForHours) {
+    const hr = new Date(+new Date(c.startedAt) + 19800000).getUTCHours();
+    hourMap.set(hr, (hourMap.get(hr) || 0) + 1);
+  }
+  const hours = Array.from(hourMap.entries())
+    .sort((x, y) => x[0] - y[0])
+    .map(([hour, total]) => ({ hour, total }));
+  return { ...summary, status, downloads, processing, hours };
 }
 export async function me(a: Actor) {
   const { institutionId } = a;
@@ -449,17 +514,36 @@ export async function me(a: Actor) {
 }
 export async function team(a: Actor) {
   permit(a, "users.manage");
-  return db.user.findMany({
-    where: { institutionId: a.institutionId },
-    select: {
-      ...person,
-      email: true,
-      extension: true,
-      active: true,
-      userRole: { include: { role: true } },
-      _count: { select: { calls: true, leads: true, followUps: true } },
-    },
-    orderBy: { name: "asc" },
+  const [members, ivr] = await Promise.all([
+    db.user.findMany({
+      where: { institutionId: a.institutionId },
+      select: {
+        ...person,
+        email: true,
+        extension: true,
+        active: true,
+        userRole: { include: { role: true } },
+        _count: { select: { calls: true, leads: true, followUps: true } },
+      },
+      orderBy: { name: "asc" },
+    }),
+    getIvrOverview(a.institutionId),
+  ]);
+  const onlineSet = new Set(ivr.onlineIds);
+  return members.map((m) => {
+    const line = ivr.lines[m.id];
+    const online = onlineSet.has(m.id);
+    const presence = !online
+      ? "Offline"
+      : line?.status === "Busy"
+        ? "Busy"
+        : "Free";
+    return {
+      ...m,
+      extension: m.extension || line?.extension || "",
+      online,
+      presence,
+    };
   });
 }
 export async function integrations(a: Actor) {
@@ -503,6 +587,125 @@ export async function notifications(a: Actor) {
     }),
   };
 }
+export async function callingWorkspace(a: Actor) {
+  permit(a, "calls.read");
+  const todayRange = dates({ range: "Today" });
+  const todayScope = { ...a.scope, startedAt: todayRange };
+  const [
+    recentCalls,
+    missedCalls,
+    callbacks,
+    todayCalls,
+    todayAnswered,
+    todayMissed,
+    pendingCallbacks,
+  ] = await Promise.all([
+    db.call.findMany({
+      where: a.scope,
+      include: {
+        ...callRefs,
+        followUps: {
+          where: { status: "Pending" },
+          orderBy: { due: "asc" },
+          take: 3,
+        },
+      },
+      orderBy: { startedAt: "desc" },
+      take: 15,
+    }),
+    db.call.findMany({
+      where: { ...a.scope, status: "Missed" },
+      include: callRefs,
+      orderBy: { startedAt: "desc" },
+      take: 15,
+    }),
+    db.followUp.findMany({
+      where: { ...a.scope, status: "Pending" },
+      include: { contact: true, employee },
+      orderBy: { due: "asc" },
+      take: 20,
+    }),
+    db.call.count({ where: todayScope }),
+    db.call.count({ where: { ...todayScope, status: "Answered" } }),
+    db.call.count({ where: { ...todayScope, status: "Missed" } }),
+    db.followUp.count({ where: { ...a.scope, status: "Pending" } }),
+  ]);
+  const isDemo = process.env.DEMO_MODE === "true";
+  const [ivr, incomingCall] = await Promise.all([
+    getIvrOverview(a.institutionId),
+    getIncomingRingingCall(a),
+  ]);
+  const myLine = ivr.lines[a.id] || null;
+  return {
+    capabilities: {
+      demo: isDemo,
+      provider: isDemo ? "Web Dialer + IVR" : "MyOperator",
+      webCalling: isDemo,
+      callbackApi: isDemo,
+      recording: isDemo,
+      note: isDemo
+        ? ""
+        : "Live browser calling and IVR require an active MyOperator API plan.",
+    },
+    stats: { todayCalls, todayAnswered, todayMissed, pendingCallbacks },
+    recentCalls,
+    missedCalls,
+    callbacks,
+    ivr,
+    myLine,
+    incomingCall,
+  };
+}
+
+export async function callingContacts(a: Actor, q = "") {
+  permit(a, "calls.read");
+  const term = q.trim();
+  const digits = term.replace(/[ ()-]/g, "");
+  const contacts = await db.contact.findMany({
+    where: {
+      institutionId: a.institutionId,
+      ...(!a.can("calls.read_all") && {
+        OR: [
+          { calls: { some: { employeeId: a.id } } },
+          { followUps: { some: { employeeId: a.id } } },
+        ],
+      }),
+      ...(term && {
+        AND: [
+          {
+            OR: [
+              { name: match(term) },
+              { phone: match(digits || term) },
+            ],
+          },
+        ],
+      }),
+    },
+    include: {
+      calls: {
+        where: a.scope,
+        orderBy: { startedAt: "desc" },
+        take: 6,
+        include: { employee, department: true },
+      },
+      followUps: {
+        where: { ...a.scope, status: "Pending" },
+        orderBy: { due: "asc" },
+        take: 5,
+      },
+      _count: {
+        select: {
+          calls: { where: a.scope },
+          followUps: { where: { ...a.scope, status: "Pending" } },
+        },
+      },
+    },
+    orderBy: { updatedAt: "desc" },
+    take: term ? 10 : 8,
+  });
+  return { items: contacts };
+}
+
 export async function search(a: Actor, s: string) {
   check(s && s.trim().length >= 1, "Enter a search term", 422);
   const q = { q: s };

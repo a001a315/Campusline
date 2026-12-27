@@ -1,15 +1,23 @@
-import { PrismaClient, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { check, options } from "./core";
-const globals = globalThis as unknown as { portal?: PrismaClient };
-export const db = (globals.portal ??= new PrismaClient());
+import { mongoDb } from "./mongo";
+const globals = globalThis as unknown as { portal?: typeof mongoDb };
+export const db = (globals.portal ??= mongoDb) as any;
 export const demo = process.env.DEMO_MODE === "true";
 export function config() {
   const env = z
     .object({
-      DATABASE_URL: z.string().startsWith("postgres"),
+      DATABASE_URL: z
+        .string()
+        .refine(
+          (v) =>
+            v.startsWith("mongodb://") ||
+            v.startsWith("mongodb+srv://") ||
+            v.startsWith("postgres"),
+          "Invalid DATABASE_URL",
+        ),
       APP_URL: z.string().url(),
       DEMO_MODE: z.enum(["true", "false"]),
       JOB_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
@@ -72,6 +80,8 @@ export async function actor(id: string) {
     id,
     name: u.name,
     role: u.userRole.role.name,
+    extension: u.extension || "",
+    departmentId: u.departmentId,
     notify: u.notify,
     email: u.email,
     institution: u.institution.name,
@@ -90,7 +100,7 @@ export async function audit(
   action: string,
   resource: string,
   result = "Success",
-  tx: Prisma.TransactionClient = db,
+  tx: any = db,
 ) {
   await tx.auditLog.create({
     data: {

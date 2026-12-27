@@ -17,6 +17,7 @@ import {
   Plus,
   FileText,
   Pause,
+  Phone,
 } from "lucide-react";
 import { Link } from "../router.jsx";
 import { duration, states, languages, pretty, isBusy } from "./core.js";
@@ -466,7 +467,7 @@ function Player({ c, player }) {
               />
               <span>{duration(len || c.recording?.duration || 0)}</span>
             </div>
-            <div className="actions">
+            <div className="player-controls">
               <select
                 defaultValue="1"
                 aria-label="Playback speed"
@@ -480,8 +481,8 @@ function Player({ c, player }) {
                   </option>
                 ))}
               </select>
-              <label className="row">
-                Volume
+              <label className="player-volume">
+                <span>Volume</span>
                 <input
                   aria-label="Volume"
                   type="range"
@@ -498,10 +499,7 @@ function Player({ c, player }) {
                 </a>
               )}
             </div>
-            <small>
-              {me.demo
-                ? "Synthetic audio sample · illustrative transcript · "
-                : ""}
+            <small className="player-meta">
               {c.recording?.mime}{" "}
               {c.recording?.size
                 ? Math.round(c.recording.size / 1024) + " KB"
@@ -793,12 +791,12 @@ function Transcript({ c, player }) {
                     const sampleTurn = turns.find((x) => x.speaker === sp);
                     const dotColor =
                       sampleTurn.role === "agent"
-                        ? "#16a34a"
+                        ? "#4573d2"
                         : sampleTurn.slot === 2
-                          ? "#2563eb"
+                          ? "#9d8df1"
                           : sampleTurn.slot === 3
-                            ? "#d97706"
-                            : "#64748b";
+                            ? "#f1bd6c"
+                            : "#6d6e6f";
                     return (
                       <button
                         type="button"
@@ -889,12 +887,6 @@ function Transcript({ c, player }) {
           !isBusy(c.transcriptionStatus) &&
           (!regenerate || me.settings.regenerate) && (
             <>
-              <small>
-                {me.settings.notice}{" "}
-                {me.demo
-                  ? "Demo languages use English or Hindi samples."
-                  : "Audio is processed by Sarvam AI."}
-              </small>
               <div className="actions">
                 <Select
                   title=""
@@ -1020,10 +1012,87 @@ export function Detail({ id, drawer, initial }) {
   }, [c]);
   if (!c) return <Load error={error} retry={refetch} />;
   const show = (name) => tab === "Overview" || tab === name,
-    read = can("transcripts.read");
+    read = can("transcripts.read"),
+    recordingSection = (show("Recording") || tab === "Transcript") && (
+      <Player c={c} player={player} />
+    ),
+    transcriptSection = read && show("Transcript") && (
+      <Transcript c={c} player={player} />
+    ),
+    notesSection = show("Notes") && (
+      <Panel title="Staff notes">
+        <Form
+          submit={(v) => save("calls/" + id + "/disposition", v, "PATCH")}
+        >
+          <Field
+            label="Disposition"
+            k="disposition"
+            list={[
+              "Open",
+              "Contacted",
+              "Callback",
+              "Interested",
+              "Not interested",
+              "Resolved",
+            ]}
+            value={c.disposition}
+          />
+          <Field label="Notes" k="notes" type="area" value={c.notes} />
+        </Form>
+      </Panel>
+    ),
+    callbacksSection = show("Notes") && c.tasks.length > 0 && (
+      <Panel title="Scheduled callbacks">
+        <div className="pad">
+          {c.tasks.map((t) => (
+            <Link
+              className="line"
+              key={t.id}
+              href={"/follow-ups/" + t.id}
+            >
+              <span>{t.title}</span>
+              <small>{date(t.due)}</small>
+            </Link>
+          ))}
+        </div>
+      </Panel>
+    ),
+    timelineSection = tab === "Activity Timeline" && (
+      <Panel title="Activity timeline">
+        <div className="pad">
+          {c.events.map((e) => (
+            <div key={e.id} className="line">
+              <span>{e.action}</span>
+              <small>
+                {e.user.name} · {date(e.createdAt)}
+              </small>
+            </div>
+          ))}
+          <div className="line">
+            <span>Call synchronized</span>
+            <small>{date(c.createdAt)}</small>
+          </div>
+        </div>
+      </Panel>
+    );
   return (
-    <div className={drawer ? "pad detail" : "detail"}>
+    <div className={drawer ? "detail drawer-detail" : "detail"}>
       <PageTitle title={c.contact.name}>
+        {!can("calls.read_all") && (
+          <Link
+            className="btn"
+            href={
+              "/calling?phone=" +
+              encodeURIComponent(c.contact.phone) +
+              "&name=" +
+              encodeURIComponent(c.contact.name)
+            }
+            onClick={() => open(null)}
+          >
+            <Phone />
+            Call
+          </Link>
+        )}
         {drawer && (
           <Link className="btn" href={"/calls/" + id}>
             <ExternalLink />
@@ -1038,14 +1107,29 @@ export function Detail({ id, drawer, initial }) {
           Schedule follow-up
         </button>
       </PageTitle>
-      <div className="actions">
-        <Badge s={c.status} />
-        {c.direction} · {c.contact.phone} · {date(c.startedAt)} ·{" "}
-        {duration(c.duration)}
+      <div className="detail-meta">
+        <div className="detail-meta-row">
+          <Badge s={c.status} />
+          <span>{c.direction}</span>
+          <span className="meta-dot">·</span>
+          <span>{c.contact.phone}</span>
+          <span className="meta-dot">·</span>
+          <span>{date(c.startedAt)}</span>
+          <span className="meta-dot">·</span>
+          <span>{duration(c.duration)}</span>
+        </div>
+        <div className="detail-meta-sub">
+          <span>
+            <b>Staff</b> {c.employee.name}
+          </span>
+          <span>
+            <b>Department</b> {c.department.name}
+          </span>
+          <span>
+            <b>Ref</b> {c.provider} / {c.externalId}
+          </span>
+        </div>
       </div>
-      <p>
-        {c.employee.name} · {c.department.name} · {c.provider} / {c.externalId}
-      </p>
       <div className="tabs">
         {[
           "Overview",
@@ -1063,132 +1147,26 @@ export function Detail({ id, drawer, initial }) {
           </button>
         ))}
       </div>
-      <div className={tab === "Overview" && !drawer ? "detailGrid" : "stack"}>
-        <div className="stack">
-          {(show("Recording") || tab === "Transcript") && (
-            <Player c={c} player={player} />
-          )}
-          {read && show("Transcript") && <Transcript c={c} player={player} />}
-          {show("Activity Timeline") && (
-            <Panel title="Activity timeline">
-              <div className="pad">
-                {c.events.map((e) => (
-                  <div key={e.id} className="line">
-                    {e.action}
-                    <small>
-                      {e.user.name} · {date(e.createdAt)}
-                    </small>
-                  </div>
-                ))}
-                <div className="line">
-                  Call synchronized<small>{date(c.createdAt)}</small>
-                </div>
-              </div>
-            </Panel>
-          )}
+      {tab === "Overview" && !drawer ? (
+        <div className="detailGrid">
+          <div className="detail-sections">
+            {recordingSection}
+            {transcriptSection}
+          </div>
+          <div className="detail-sections">
+            {notesSection}
+            {callbacksSection}
+          </div>
         </div>
-        <div className="stack">
-          {show("Notes") && (
-            <>
-              <Panel title="Lead & callbacks">
-                <div className="pad stack">
-                  {c.leadId ? (
-                    <Link className="link" href={"/leads/" + c.leadId}>
-                      View linked lead
-                    </Link>
-                  ) : (
-                    can("leads.write") && (
-                      <>
-                        {c.leads.map((l) => (
-                          <button
-                            key={l.id}
-                            className="btn"
-                            onClick={() =>
-                              save("calls/" + id + "/link-lead", {
-                                leadId: l.id,
-                              })
-                            }
-                          >
-                            Link matching lead · {l.course}
-                          </button>
-                        ))}
-                        {!c.leads.length && (
-                          <button
-                            className="btn"
-                            onClick={() => open({ kind: "lead", call: c })}
-                          >
-                            Create lead
-                          </button>
-                        )}
-                        <LinkLead id={id} />
-                      </>
-                    )
-                  )}
-                  {c.tasks.map((t) => (
-                    <Link
-                      className="line"
-                      key={t.id}
-                      href={"/follow-ups/" + t.id}
-                    >
-                      {t.title}
-                      <small>{date(t.due)}</small>
-                    </Link>
-                  ))}
-                </div>
-              </Panel>
-              <Panel title="Staff notes">
-                <Form
-                  submit={(v) =>
-                    save("calls/" + id + "/disposition", v, "PATCH")
-                  }
-                >
-                  <Field
-                    label="Disposition"
-                    k="disposition"
-                    list={[
-                      "Open",
-                      "Contacted",
-                      "Callback",
-                      "Interested",
-                      "Not interested",
-                      "Resolved",
-                    ]}
-                    value={c.disposition}
-                  />
-                  <Field label="Notes" k="notes" type="area" value={c.notes} />
-                </Form>
-              </Panel>
-            </>
-          )}
+      ) : (
+        <div className="detail-sections">
+          {recordingSection}
+          {transcriptSection}
+          {notesSection}
+          {callbacksSection}
+          {timelineSection}
         </div>
-      </div>
+      )}
     </div>
-  );
-}
-
-function LinkLead({ id }) {
-  const [q, set] = useState(""),
-    save = useSave();
-  const { data } = useData(
-    q.length >= 3 ? "leads?q=" + encodeURIComponent(q) : "",
-  );
-  return (
-    <>
-      <input
-        aria-label="Find existing lead"
-        placeholder="Find existing lead"
-        value={q}
-        onChange={(e) => set(e.target.value)}
-      />
-      {data?.items.map((l) => (
-        <button
-          className="btn"
-          key={l.id}
-          onClick={() => save("calls/" + id + "/link-lead", { leadId: l.id })}
-        >
-          Link {l.contact.name} · {l.course}
-        </button>
-      ))}
-    </>
   );
 }

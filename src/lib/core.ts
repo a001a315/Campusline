@@ -8,6 +8,7 @@ export const roles = [
 ] as const;
 const staff = [
   "calls.read",
+  "calls.initiate",
   "recordings.play",
   "leads.read",
   "followups.manage",

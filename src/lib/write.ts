@@ -18,6 +18,15 @@ import {
 } from "./jobs";
 import { provider } from "./integrations/telephony";
 import { insight, mockInsight, sample } from "./integrations/insights";
+import {
+  answerIncomingCall,
+  endIvrDemoCall,
+  queueIvrCallback,
+  releaseAgentLine,
+  routeIvrCall,
+  setAgentLineStatus,
+  transferCallToDepartment,
+} from "./ivr";
 const name = z.string().trim().min(1).max(120),
   text = z.string().max(8000),
   uuid = z.uuid(),
@@ -81,9 +90,25 @@ export async function write(
         "Configure a live insights adapter first",
         422,
       );
+    const existing = await db.institution.findUniqueOrThrow({
+      where: { id: institutionId },
+      select: { settings: true },
+    });
+    const prevRaw =
+      existing.settings &&
+      typeof existing.settings === "object" &&
+      !Array.isArray(existing.settings)
+        ? (existing.settings as Record<string, unknown>)
+        : {};
     await db.institution.update({
       where: { id: institutionId },
-      data: { name: name.parse(b.name), settings },
+      data: {
+        name: name.parse(b.name),
+        settings: {
+          ...settings,
+          ...(prevRaw.ivr ? { ivr: prevRaw.ivr } : {}),
+        } as never,
+      },
     });
     await audit(a, "Integration configuration changed", institutionId);
     return;
@@ -203,11 +228,204 @@ export async function write(
     }
     return enqueue(a, "Export", data.source, data);
   }
+  if (root === "calling") {
+    permit(a, "calls.read");
+    if (id === "line-status") {
+      const { status } = z
+        .object({ status: z.enum(["Free", "Busy", "Offline"]) })
+        .parse(b);
+      return setAgentLineStatus(a, status);
+    }
+    if (id === "ivr" && op === "route") {
+      const d = z
+        .object({
+          key: z.enum(["1", "2", "3"]),
+          phone: name,
+          name: z.string().trim().max(120).optional(),
+        })
+        .parse(b);
+      return routeIvrCall(a, d);
+    }
+    if (id === "ivr" && op === "callback") {
+      const d = z
+        .object({
+          key: z.enum(["1", "2", "3"]),
+          phone: name,
+          name: z.string().trim().max(120).optional(),
+          note: z.string().trim().max(400).optional(),
+        })
+        .parse(b);
+      return queueIvrCallback(a, d);
+    }
+    if (id === "ivr" && op === "answer") {
+      return answerIncomingCall(a, uuid.parse(b.callId));
+    }
+    if (id === "ivr" && op === "end") {
+      return endIvrDemoCall(a, uuid.parse(b.callId));
+    }
+    if (id === "ivr" && op === "transfer") {
+      const d = z
+        .object({ callId: uuid, key: z.enum(["1", "2", "3"]) })
+        .parse(b);
+      return transferCallToDepartment(a, d.callId, d.key);
+    }
+    throw new Problem("Unknown calling operation", 404);
+  }
   if (root === "calls") {
     permit(a, "calls.read");
+    if (id === "initiate") {
+      check(
+        demo,
+        "Live outbound calling requires a configured MyOperator plan.",
+        409,
+      );
+      const d = z
+        .object({
+          phone: name.transform(normalize),
+          name: z.string().trim().max(120).optional(),
+          purpose: z.string().trim().max(160).optional(),
+          followUpId: optionalId,
+        })
+        .parse(b);
+      const contact = await db.contact.upsert({
+        where: {
+          institutionId_phone: { institutionId, phone: d.phone },
+        },
+        create: {
+          institutionId,
+          phone: d.phone,
+          name: d.name || d.phone,
+        },
+        update: {},
+      });
+      const now = new Date();
+      const externalId =
+        "WEB-" +
+        Date.now().toString(36).toUpperCase() +
+        "-" +
+        Math.floor(Math.random() * 900 + 100);
+      const call = await db.call.create({
+        data: {
+          institutionId,
+          provider: "Demo Web",
+          account: "web-dialer",
+          externalId,
+          contactId: contact.id,
+          employeeId: a.id,
+          departmentId: a.departmentId,
+          direction: "Outgoing",
+          status: "Answered",
+          disposition: "Open",
+          notes: d.purpose || "",
+          caller: a.extension || a.name,
+          receiver: d.phone,
+          startedAt: now,
+          endedAt: now,
+          duration: 0,
+          recordingStatus: "Unavailable",
+          transcriptionStatus: "UNSUPPORTED",
+          syncStatus: "SYNCED",
+          metadata: {
+            channel: "web_call",
+            simulated: true,
+            ...(d.followUpId ? { followUpId: d.followUpId } : {}),
+          },
+        },
+        include: {
+          contact: true,
+          employee: { select: { id: true, name: true, departmentId: true } },
+          department: true,
+        },
+      });
+      await log(call.id, "Web call started");
+      await setAgentLineStatus(a, "Busy", call.id);
+      return call;
+    }
     const c = await db.call.findFirstOrThrow({
       where: { ...scope, id: uuid.parse(id) },
     });
+    if (op === "complete") {
+      const d = z
+        .object({
+          status: z.enum(["Answered", "Missed", "Busy", "Failed"]),
+          duration: z.coerce.number().int().min(0).max(14400),
+          disposition: z.enum([
+            "Open",
+            "Contacted",
+            "Callback",
+            "Interested",
+            "Not interested",
+            "Resolved",
+          ]),
+          notes: text.default(""),
+          studentName: z.string().trim().max(120).optional(),
+          callerIs: z.string().trim().max(60).optional(),
+          course: z.string().trim().max(120).optional(),
+          heardFrom: z.string().trim().max(80).optional(),
+          callbackAt: z.string().trim().max(64).optional(),
+          followUpId: optionalId,
+          completeFollowUp: z.boolean().optional(),
+        })
+        .parse(b);
+      const finalDuration = d.status === "Answered" ? d.duration : 0;
+      const prevMeta =
+        c.metadata && typeof c.metadata === "object" && !Array.isArray(c.metadata)
+          ? (c.metadata as Record<string, unknown>)
+          : {};
+      const updated = await db.call.update({
+        where: { id, ...scope },
+        data: {
+          status: d.status,
+          disposition: d.disposition,
+          notes: d.notes,
+          duration: finalDuration,
+          endedAt: new Date(+c.startedAt + finalDuration * 1000),
+          metadata: {
+            ...prevMeta,
+            ringing: false,
+            ...(d.studentName ? { studentName: d.studentName } : {}),
+            ...(d.callerIs ? { callerIs: d.callerIs } : {}),
+            ...(d.course ? { course: d.course } : {}),
+            ...(d.heardFrom ? { heardFrom: d.heardFrom } : {}),
+          },
+        },
+        include: {
+          contact: true,
+          employee: { select: { id: true, name: true, departmentId: true } },
+          department: true,
+        },
+      });
+      await releaseAgentLine(institutionId, a.id, id);
+      if (d.callbackAt) {
+        const due = new Date(d.callbackAt);
+        if (!Number.isNaN(+due)) {
+          await db.followUp.create({
+            data: {
+              institutionId,
+              contactId: c.contactId,
+              employeeId: a.id,
+              callId: id,
+              title: d.course
+                ? `Callback · ${d.course}`
+                : `Callback · ${updated.contact.name}`,
+              description: d.notes || "",
+              priority: d.disposition === "Interested" ? "High" : "Normal",
+              status: "Pending",
+              due,
+            },
+          });
+        }
+      }
+      if (d.followUpId && d.completeFollowUp) {
+        await db.followUp.updateMany({
+          where: { id: d.followUpId, ...scope },
+          data: { status: "Completed", completedAt: new Date() },
+        });
+        await log(d.followUpId, "Completed via web call");
+      }
+      await log(id, "Web call ended · " + d.status);
+      return updated;
+    }
     if (op === "transcript")
       return requestTranscript(
         a,

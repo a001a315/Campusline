@@ -13,7 +13,7 @@ import { rate } from "./core.js";
 export function Trend({ rows, mode }) {
   const keys =
     mode === "Direction" ? ["incoming", "outgoing"] : ["answered", "missed"];
-  const colors = ["#18181b", "#16a34a"];
+  const colors = ["#9d8df1", "#a8df6e"];
   return (
     <>
       <div className="legend">
@@ -103,12 +103,12 @@ export function Trend({ rows, mode }) {
 export function RadialTrends({ s, completion, onFilter }) {
   const total = s.total || 1;
   const metrics = [
-    { label: "Answer rate", pct: s.total ? (rate(s.answered, s.total) ?? 0) : 0, color: "#16a34a" },
-    { label: "Incoming", pct: s.total ? (rate(s.incoming, total) ?? 0) : 0, color: "#18181b" },
-    { label: "Outgoing", pct: s.total ? (rate(s.outgoing, total) ?? 0) : 0, color: "#64748b" },
-    { label: "Recorded", pct: s.total ? (rate(s.recordings, total) ?? 0) : 0, color: "#16a34a" },
-    { label: "Follow-ups", pct: completion ?? 0, color: "#d97706" },
-    { label: "Missed", pct: s.total ? (rate(s.missed, total) ?? 0) : 0, color: "#dc2626" },
+    { label: "Answer rate", pct: s.total ? (rate(s.answered, s.total) ?? 0) : 0, color: "#9d8df1" },
+    { label: "Incoming", pct: s.total ? (rate(s.incoming, total) ?? 0) : 0, color: "#4573d2" },
+    { label: "Outgoing", pct: s.total ? (rate(s.outgoing, total) ?? 0) : 0, color: "#6d6e6f" },
+    { label: "Recorded", pct: s.total ? (rate(s.recordings, total) ?? 0) : 0, color: "#a8df6e" },
+    { label: "Follow-ups", pct: completion ?? 0, color: "#f1bd6c" },
+    { label: "Missed", pct: s.total ? (rate(s.missed, total) ?? 0) : 0, color: "#e05252" },
   ];
 
   return (
@@ -150,7 +150,7 @@ export function Ring({ pct }) {
   const r = 9;
   const circ = 2 * Math.PI * r;
   const dash = (clamped / 100) * circ;
-  const color = clamped >= 70 ? "#16a34a" : clamped >= 40 ? "#d97706" : "#dc2626";
+  const color = clamped > 0 ? "#4573d2" : "#d8dce2";
   return (
     <svg viewBox="0 0 24 24" className="ring-svg" aria-hidden="true">
       <circle
