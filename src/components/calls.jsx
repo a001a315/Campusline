@@ -791,12 +791,12 @@ function Transcript({ c, player }) {
                     const sampleTurn = turns.find((x) => x.speaker === sp);
                     const dotColor =
                       sampleTurn.role === "agent"
-                        ? "#4573d2"
+                        ? "#f97316"
                         : sampleTurn.slot === 2
-                          ? "#9d8df1"
+                          ? "#22c55e"
                           : sampleTurn.slot === 3
-                            ? "#f1bd6c"
-                            : "#6d6e6f";
+                            ? "#f59e0b"
+                            : "#64748b";
                     return (
                       <button
                         type="button"

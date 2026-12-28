@@ -12,6 +12,8 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Phone,
   PhoneCall,
   PhoneIncoming,
@@ -446,18 +448,34 @@ function Workspace({ route }) {
           />
         )}
         <aside>
-          <button
-            type="button"
-            aria-label="Toggle sidebar"
-            title={expanded ? "Collapse navigation" : "Expand navigation"}
-            onClick={() => {
-              const next = !expanded;
-              localStorage.sidebar = next ? "expanded" : "rail";
-              setExpanded(next);
-            }}
-          >
-            <Brand />
-          </button>
+          <div className="rail-head">
+            <button
+              type="button"
+              className="rail-brand-btn"
+              aria-label="Toggle sidebar"
+              title={expanded ? "Collapse navigation" : "Expand navigation"}
+              onClick={() => {
+                const next = !expanded;
+                localStorage.sidebar = next ? "expanded" : "rail";
+                setExpanded(next);
+              }}
+            >
+              <Brand />
+            </button>
+            <button
+              type="button"
+              className="rail-collapse-btn"
+              aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+              title={expanded ? "Collapse sidebar" : "Expand sidebar"}
+              onClick={() => {
+                const next = !expanded;
+                localStorage.sidebar = next ? "expanded" : "rail";
+                setExpanded(next);
+              }}
+            >
+              {expanded ? <PanelLeftClose /> : <PanelLeftOpen />}
+            </button>
+          </div>
           <div className="institution" title={me.institution}>
             <GraduationCap />
             <span>{me.institution}</span>
